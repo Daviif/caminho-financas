@@ -1,5 +1,6 @@
 import '../core/dates.dart';
 import '../core/money.dart';
+import 'installments.dart';
 import 'models.dart';
 
 class ParsedPhrase {
@@ -10,6 +11,7 @@ class ParsedPhrase {
     required this.pay,
     required this.date,
     required this.desc,
+    this.installments = 1,
   });
   final TxType type;
   final int amountCents;
@@ -17,6 +19,7 @@ class ParsedPhrase {
   final String pay;
   final String date;
   final String desc;
+  final int installments; // 1 = à vista
 }
 
 /// Interface para trocar a implementação (regras → IA) sem tocar na UI.
@@ -49,9 +52,20 @@ class RulePhraseParser implements PhraseParser {
   static final _incomeWords =
       RegExp(r'recebi|sal[aá]rio|ganhei|entrou|rendimento|dividendo|freela|reembolso');
   static final _amountRe = RegExp(r'\d[\d.]*,\d{1,2}|\d[\d.]*');
+  // "3x", "em 3 vezes", "10 parcelas", "parcelado em 6x"
+  static final _installRe =
+      RegExp(r'(?:parcelad[oa]\s+)?(?:em\s+)?(\d{1,2})\s*(?:x|vezes|parcelas?)\b');
 
   ParsedPhrase? parseSync(String text, List<CardAccount> cards) {
-    final t = text.toLowerCase().trim();
+    var t = text.toLowerCase().trim();
+    // Tira "em 3x" antes de procurar o valor, para "3x" não virar R$ 3.
+    var installments = 1;
+    final im = _installRe.firstMatch(t);
+    if (im != null) {
+      final n = int.parse(im.group(1)!);
+      if (n >= 1 && n <= maxInstallments) installments = n;
+      t = t.replaceFirst(im.group(0)!, ' ');
+    }
     final m = _amountRe.firstMatch(t);
     if (m == null) return null;
     final raw = m.group(0)!;
@@ -91,20 +105,32 @@ class RulePhraseParser implements PhraseParser {
 
     var desc = t
         .replaceFirst(raw, ' ')
-        .replaceAll(RegExp(r'r\$|reais|real|ontem|hoje'), ' ')
-        .replaceAll(RegExp(r'(no|na|do|da)?\s*cart[aã]o\s*\w*'), ' ');
+        .replaceAll(RegExp(r'r\$|reais|real|ontem|hoje'), ' ');
+    // Nome do cartão primeiro (pode ter acento, que \w não cobre), com o
+    // "no/na/do/da" e o "cartão" que o antecedem.
     for (final c in cards) {
-      desc = desc.replaceAll(c.name.toLowerCase(), ' ');
+      desc = desc.replaceAll(
+          RegExp('(?:(?:no|na|do|da)\\s+)?(?:cart[aã]o\\s+)?${RegExp.escape(c.name.toLowerCase())}'),
+          ' ');
     }
+    desc = desc.replaceAll(RegExp(r'(no|na|do|da)?\s*cart[aã]o\s*\w*'), ' ');
     desc = desc
         .replaceAll(
-            RegExp(r'\b(gastei|paguei|comprei|recebi|ganhei|com|em|no|na|de|do|da|um|uma|o|a|por|pra|para|e)\b'),
+            RegExp(r'\b(gastei|paguei|comprei|recebi|ganhei|parcelado|parcelada|com|em|no|na|de|do|da|um|uma|o|a|por|pra|para|e)\b'),
             ' ')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     desc = desc.isEmpty ? cat : desc[0].toUpperCase() + desc.substring(1);
 
+    // Só compra no cartão pode ser parcelada.
+    if (type == TxType.income || pay == payAccount) installments = 1;
     return ParsedPhrase(
-        type: type, amountCents: cents, cat: cat, pay: pay, date: date, desc: desc);
+        type: type,
+        amountCents: cents,
+        cat: cat,
+        pay: pay,
+        date: date,
+        desc: desc,
+        installments: installments);
   }
 }

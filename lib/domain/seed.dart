@@ -44,8 +44,8 @@ SeedData buildSeed(DateTime now) {
     add('$ym-06', TxType.expense, 50000, 'Aporte mensal', 'Investimentos', payAccount);
     add('$ym-08', TxType.expense, 140000, 'Aluguel', 'Casa', payAccount);
     add('$ym-10', TxType.expense, 12990, 'Internet', 'Casa', payAccount);
-    add('$ym-12', TxType.expense, 5590, 'Streaming', 'Assinaturas', 'c1');
-    add('$ym-15', TxType.expense, 3990, 'Música', 'Assinaturas', 'c2');
+    add('$ym-12', TxType.expense, 5590, 'Streaming', 'Assinaturas', payAccount);
+    add('$ym-15', TxType.expense, 3990, 'Música', 'Assinaturas', payAccount);
     for (var d = 1; d <= daysIn(ym); d++) {
       final date = '$ym-${d.toString().padLeft(2, '0')}';
       if (date.compareTo(tdy) > 0) break;
@@ -53,18 +53,16 @@ SeedData buildSeed(DateTime now) {
       for (var k = 0; k < n; k++) {
         final t = templates[(rnd() * templates.length).floor()];
         final cents = ((t.$3 + rnd() * (t.$4 - t.$3)) * 100).round();
-        final pay = rnd() < .4 ? (rnd() < .5 ? 'c1' : 'c2') : payAccount;
-        add(date, TxType.expense, cents, t.$1, t.$2, pay);
+        rnd(); // mantém a sequência do gerador estável
+        rnd();
+        add(date, TxType.expense, cents, t.$1, t.$2, payAccount);
       }
     }
   }
 
   return SeedData(
     out,
-    const [
-      CardAccount(id: 'c1', name: 'Cartão Azul', closingDay: 12),
-      CardAccount(id: 'c2', name: 'Cartão Roxo'),
-    ],
+    const [], // cada pessoa cadastra os próprios cartões
     230000,
   );
 }

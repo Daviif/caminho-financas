@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../core/dates.dart';
+import 'installments.dart';
 import 'models.dart';
 import 'phrase_parser.dart';
 
@@ -75,6 +76,13 @@ class ClaudePhraseParser implements PhraseParser {
     } catch (_) {
       return null;
     }
+    // Parcelas: opcional; inteiro de 1..máximo; só no cartão.
+    var installments = 1;
+    final inst = j['installments'];
+    if (inst != null) {
+      if (inst is! int || inst < 1 || inst > maxInstallments) return null;
+      installments = pay == payAccount ? 1 : inst;
+    }
     final d = j['desc'];
     final desc = d is String && d.trim().isNotEmpty ? d.trim() : cat;
     return ParsedPhrase(
@@ -84,6 +92,7 @@ class ClaudePhraseParser implements PhraseParser {
       pay: pay,
       date: date,
       desc: desc,
+      installments: installments,
     );
   }
 }

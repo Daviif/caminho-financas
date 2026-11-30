@@ -7,7 +7,10 @@ import '../../core/money.dart';
 import '../../core/providers.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/common.dart';
+import '../../domain/installments.dart';
+import '../../domain/ledger.dart';
 import '../../domain/models.dart';
+import '../cards/card_form.dart';
 
 class AddScreen extends ConsumerStatefulWidget {
   const AddScreen({super.key});
@@ -20,6 +23,7 @@ class _AddScreenState extends ConsumerState<AddScreen> {
   String _amt = '';
   String? _cat;
   String _pay = payAccount;
+  int _inst = 1; // parcelas (só no cartão)
   String _date = ymd(DateTime.now());
   final _desc = TextEditingController();
   final _phrase = TextEditingController();
@@ -53,6 +57,7 @@ class _AddScreenState extends ConsumerState<AddScreen> {
         _type = t;
         _cat = null;
         _pay = payAccount;
+        _inst = 1;
       });
 
   Future<void> _fromPhrase() async {
@@ -72,6 +77,7 @@ class _AddScreenState extends ConsumerState<AddScreen> {
       _cat = r.cat;
       _pay = r.pay;
       _date = r.date;
+      _inst = r.installments;
     });
     _toast('Confira e toque em Lançar');
   }
@@ -80,13 +86,14 @@ class _AddScreenState extends ConsumerState<AddScreen> {
     final cents = centsFromTyped(_amt);
     if (cents <= 0) return _toast('Digite um valor maior que zero.');
     if (_cat == null) return _toast('Escolha uma categoria.');
-    await ref.read(repositoryProvider).addTx(
+    await ref.read(repositoryProvider).addPurchase(
           date: _date,
           type: _type,
           amountCents: cents,
           desc: _desc.text.trim().isEmpty ? _cat! : _desc.text.trim(),
           cat: _cat!,
           pay: _pay,
+          installments: _pay == payAccount ? 1 : _inst,
         );
     ref.read(monthProvider.notifier).set(ymOf(_date));
     setState(() => _done = true);
@@ -94,6 +101,55 @@ class _AddScreenState extends ConsumerState<AddScreen> {
     if (!mounted) return;
     _toast('Transação adicionada');
     context.go('/');
+  }
+
+  static const _instOptions = [1, 2, 3, 4, 5, 6, 8, 10, 12, 18, 24];
+
+  List<Widget> _installmentsSection(List<CardAccount> cards) {
+    final cents = centsFromTyped(_amt);
+    final card = cards.where((c) => c.id == _pay).firstOrNull;
+    String? summary;
+    String? where;
+    if (_inst > 1 && cents > 0) {
+      final parts = splitInstallments(cents, _inst);
+      final equal = parts.every((p) => p == parts.first);
+      summary = equal
+          ? '${_inst}x de ${brl(parts.first)} · total ${brl(cents)}'
+          : '1ª de ${brl(parts.first)} + ${_inst - 1}x de ${brl(parts.last)} · total ${brl(cents)}';
+    }
+    if (card != null && card.closingDay != null && card.dueDay != null) {
+      final due = Ledger.cycleOf(card, parseYmd(_date)).due;
+      if (due != null) {
+        where = _inst > 1
+            ? '1ª parcela na fatura que vence em ${dayMonthShort(due)}'
+            : 'Entra na fatura que vence em ${dayMonthShort(due)}';
+      }
+    }
+    return [
+      const SizedBox(height: 16),
+      Text('Parcelas', style: body(12, color: AppColors.muted)),
+      const SizedBox(height: 8),
+      SizedBox(
+        height: 40,
+        child: ListView(scrollDirection: Axis.horizontal, children: [
+          for (final n in _instOptions)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: _chip(n == 1 ? 'À vista' : '${n}x', _inst == n,
+                  () => setState(() => _inst = n), key: Key('inst_$n')),
+            ),
+        ]),
+      ),
+      if (summary != null) ...[
+        const SizedBox(height: 8),
+        Text(summary, key: const Key('instSummary'),
+            style: body(13, w: FontWeight.w500, color: AppColors.accent)),
+      ],
+      if (where != null) ...[
+        const SizedBox(height: 4),
+        Text(where, key: const Key('instWhere'), style: body(12, color: AppColors.muted)),
+      ],
+    ];
   }
 
   Future<void> _pickDate() async {
@@ -176,10 +232,20 @@ class _AddScreenState extends ConsumerState<AddScreen> {
             Text('Pagamento', style: body(12, color: AppColors.muted)),
             const SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 8, children: [
-              _chip('Conta', _pay == payAccount, () => setState(() => _pay = payAccount)),
+              _chip('Conta', _pay == payAccount,
+                  () => setState(() {
+                        _pay = payAccount;
+                        _inst = 1;
+                      })),
               for (final c in cards)
-                _chip(c.name, _pay == c.id, () => setState(() => _pay = c.id)),
+                _chip(c.name, _pay == c.id, () => setState(() => _pay = c.id),
+                    dot: c.color, key: Key('pay_${c.id}')),
+              _chip('+ Cartão', false, () async {
+                final id = await showCardForm(context);
+                if (id != null && mounted) setState(() => _pay = id);
+              }, key: const Key('payNewCard')),
             ]),
+            if (_pay != payAccount) ..._installmentsSection(cards),
           ],
           const SizedBox(height: 16),
           Text('Data', style: body(12, color: AppColors.muted)),
@@ -252,7 +318,8 @@ class _AddScreenState extends ConsumerState<AddScreen> {
     );
   }
 
-  Widget _chip(String t, bool on, VoidCallback f, {int? dot, IconData? icon}) => GestureDetector(
+  Widget _chip(String t, bool on, VoidCallback f, {int? dot, IconData? icon, Key? key}) => GestureDetector(
+        key: key,
         onTap: f,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

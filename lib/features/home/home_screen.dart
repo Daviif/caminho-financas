@@ -8,6 +8,8 @@ import '../../core/theme.dart';
 import '../../core/widgets/common.dart';
 import '../../domain/ledger.dart';
 import '../../domain/models.dart';
+import '../cards/card_detail.dart';
+import '../cards/card_form.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -33,7 +35,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final mt = l.monthTx(ym);
     final tin = Ledger.sum(mt.where((t) => t.type == TxType.income));
     final tout = Ledger.sum(mt.where((t) => t.isExpense));
-    final pend = l.cards.where((c) => c.closingDay == null).toList();
+    final pend = l.cards.where((c) => c.isIncomplete).toList();
     final now = DateTime.now();
     final dayTx = l.tx.where((t) => t.date == _selDay).toList();
 
@@ -79,9 +81,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         const SizedBox(height: 16),
         AppCard(
           title: 'Seus cartões',
-          child: Column(children: [
-            for (var i = 0; i < l.cards.length; i++) _cardRow(l, l.cards[i], now, i == 0),
-          ]),
+          trailing: TextButton(
+            key: const Key('addCard'),
+            onPressed: () => showCardForm(context),
+            child: Text('+ Adicionar', style: body(13, w: FontWeight.w700, color: AppColors.accent)),
+          ),
+          child: l.cards.isEmpty
+              ? Text('Cadastre seu cartão de crédito para acompanhar a fatura e lançar compras parceladas.',
+                  key: const Key('noCards'), style: body(13, color: AppColors.muted))
+              : Column(children: [
+                  for (var i = 0; i < l.cards.length; i++) _cardRow(l, l.cards[i], now, i == 0),
+                ]),
         ),
         const SizedBox(height: 16),
         AppCard(
@@ -97,7 +107,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         const SizedBox(height: 16),
         AppCard(
           title: 'Últimos lançamentos',
-          child: TxList(txs: l.recent(5), cards: l.cards),
+          child: TxList(txs: l.recent(5, now), cards: l.cards, empty: 'Nenhum lançamento ainda.'),
         ),
       ],
     );
@@ -116,7 +126,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         padding: const EdgeInsets.only(bottom: 8),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
-          onTap: () => _askClosing(c),
+          onTap: () => showCardForm(context, card: c),
           child: Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -129,9 +139,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Falta a data de fechamento de ${c.name}',
+                  Text('Faltam dados do cartão ${c.name}',
                       style: body(14, w: FontWeight.w500)),
-                  Text('Sem ela a fatura estimada fica imprecisa. Toque para informar.',
+                  Text('Informe fechamento e vencimento para estimar a fatura. Toque para completar.',
                       style: body(12, color: AppColors.muted)),
                 ]),
               ),
@@ -140,24 +150,38 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ),
       );
 
-  Widget _cardRow(Ledger l, CardAccount c, DateTime now, bool first) => Container(
+  Widget _cardRow(Ledger l, CardAccount c, DateTime now, bool first) {
+    final cy = Ledger.cycleOf(c, now);
+    final sub = c.isIncomplete
+        ? 'Fechamento e vencimento não informados'
+        : 'Fecha dia ${c.closingDay} · vence ${cy.due != null ? dayMonthShort(cy.due!) : 'dia ${c.dueDay}'}';
+    return InkWell(
+      key: Key('card_${c.id}'),
+      onTap: () => showCardDetail(context, c.id),
+      child: Container(
         padding: EdgeInsets.fromLTRB(0, first ? 0 : 12, 0, 12),
         decoration: BoxDecoration(
             border: first ? null : const Border(top: BorderSide(color: AppColors.line))),
         child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Container(
+              width: 26, height: 18,
+              margin: const EdgeInsets.only(right: 12, bottom: 4),
+              decoration: BoxDecoration(color: Color(c.color), borderRadius: BorderRadius.circular(5))),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(c.name, style: body(15, w: FontWeight.w500)),
-              Text(c.closingDay != null ? 'Fecha dia ${c.closingDay}' : 'Fechamento não informado',
-                  style: body(12, color: AppColors.muted)),
+              Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: body(15, w: FontWeight.w500)),
+              Text(sub, style: body(12, color: AppColors.muted)),
             ]),
           ),
           Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
             Text('Fatura estimada', style: body(12, color: AppColors.muted)),
-            Text(brl(l.invoice(c, now)), style: display(18)),
+            Text(brl(l.invoice(c, now)), key: Key('invoice_${c.id}'), style: display(18)),
           ]),
         ]),
-      );
+      ),
+    );
+  }
 
   Widget _calendar(Ledger l, String ym, List<Tx> dayTx) {
     final spend = l.dailySpend(ym);
@@ -232,57 +256,4 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   void _toast(String m) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
-
-  Future<void> _askClosing(CardAccount c) async {
-    final ctrl = TextEditingController();
-    final day = await showModalBottomSheet<int>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(16, 20, 16, 24 + MediaQuery.of(ctx).viewInsets.bottom),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Fechamento de ${c.name}', style: display(18)),
-          const SizedBox(height: 6),
-          Text('Informe o dia do mês em que a fatura fecha (1 a 28).',
-              style: body(13, color: AppColors.muted)),
-          const SizedBox(height: 14),
-          TextField(
-            key: const Key('closingDay'),
-            controller: ctrl,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            style: body(18),
-            decoration: const InputDecoration(hintText: 'Ex.: 20', filled: true,
-                fillColor: AppColors.bg, border: OutlineInputBorder()),
-          ),
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.accent, foregroundColor: AppColors.accentInk,
-                  padding: const EdgeInsets.all(15)),
-              onPressed: () {
-                final v = int.tryParse(ctrl.text);
-                if (v == null || v < 1 || v > 28) {
-                  ScaffoldMessenger.of(ctx).showSnackBar(
-                      const SnackBar(content: Text('Use um dia entre 1 e 28.')));
-                  return;
-                }
-                Navigator.pop(ctx, v);
-              },
-              child: Text('Salvar', style: body(16, w: FontWeight.w700, color: AppColors.accentInk)),
-            ),
-          ),
-        ]),
-      ),
-    );
-    if (day != null) {
-      await ref.read(repositoryProvider).setClosingDay(c.id, day);
-      if (mounted) _toast('Fechamento salvo');
-    }
-  }
 }

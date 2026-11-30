@@ -37,3 +37,13 @@ String dayLabel(String date) {
   final d = parseYmd(date);
   return '${_weekdays[d.weekday - 1]}, ${d.day} de ${_months[d.month - 1]}';
 }
+
+const _monthsShort = [
+  'jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'
+];
+
+/// "2026-12-20" → "20 dez".
+String dayMonthShort(String date) {
+  final d = parseYmd(date);
+  return '${d.day} ${_monthsShort[d.month - 1]}';
+}

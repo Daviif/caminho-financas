@@ -4,15 +4,15 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   final cards = [
-    const CardAccount(id: 'c1', name: 'Cartão Azul', closingDay: 12),
-    const CardAccount(id: 'c2', name: 'Cartão Roxo'),
+    const CardAccount(id: 'c1', name: 'Nubank', closingDay: 12),
+    const CardAccount(id: 'c2', name: 'Itaú'),
   ];
   final parser = RulePhraseParser(clock: () => DateTime(2026, 3, 1));
 
   ParsedPhrase p(String s) => parser.parseSync(s, cards)!;
 
-  test('20 café no cartão azul', () {
-    final r = p('20 café no cartão azul');
+  test('20 café no nubank', () {
+    final r = p('20 café no nubank');
     expect(r.type, TxType.expense);
     expect(r.amountCents, 2000);
     expect(r.cat, 'Alimentação');
@@ -52,8 +52,8 @@ void main() {
     expect(r.desc, 'Aluguel');
   });
 
-  test('paguei 35 netflix cartão roxo', () {
-    final r = p('paguei 35 netflix cartão roxo');
+  test('paguei 35 netflix cartão itaú', () {
+    final r = p('paguei 35 netflix cartão itaú');
     expect(r.amountCents, 3500);
     expect(r.cat, 'Assinaturas');
     expect(r.pay, 'c2');
@@ -75,6 +75,30 @@ void main() {
 
   test('"cartão" sem nome usa o primeiro cartão', () {
     expect(p('30 lanche no cartão').pay, 'c1');
+  });
+
+  test('parcelado: 600 notebook em 3x no nubank', () {
+    final r = p('600 notebook em 3x no nubank');
+    expect(r.amountCents, 60000);
+    expect(r.installments, 3);
+    expect(r.pay, 'c1');
+    expect(r.desc, 'Notebook');
+  });
+
+  test('parcelado: variações de escrita', () {
+    expect(p('1.200 geladeira 10x nubank').installments, 10);
+    expect(p('1.200 geladeira 10x nubank').amountCents, 120000);
+    expect(p('90 tênis em 3 vezes no itaú').installments, 3);
+    expect(p('90 tênis parcelado em 2x no itaú').installments, 2);
+    expect(p('90 tênis parcelado em 2x no itaú').desc, 'Tênis');
+    expect(p('450 celular 12 parcelas nubank').installments, 12);
+  });
+
+  test('parcelas só valem no cartão e até o máximo', () {
+    expect(p('600 notebook em 3x').installments, 1);
+    expect(p('recebi 600 em 3x').installments, 1);
+    expect(p('600 notebook em 40x no nubank').installments, 1);
+    expect(p('600 notebook no nubank').installments, 1);
   });
 
   test('categoria padrão é Outros', () {

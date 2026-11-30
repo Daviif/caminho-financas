@@ -14,46 +14,164 @@ void main() {
   });
   tearDown(() => db.close());
 
-  test('seed popula uma vez e restaurar recria', () async {
+  Future<String> newCard([String name = 'Nubank']) =>
+      repo.addCard(name: name, closingDay: 12, dueDay: 20);
+
+  test('seed popula uma vez, sem cartões de exemplo', () async {
     await repo.seedIfEmpty();
     final a = await repo.loadLedger();
-    expect(a.cards.length, 2);
+    expect(a.cards, isEmpty);
     expect(a.openBalanceCents, 230000);
     expect(a.tx, isNotEmpty);
-    await repo.seedIfEmpty(); // não duplica
+    expect(a.tx.every((t) => t.pay == payAccount), isTrue);
+    await repo.seedIfEmpty();
     expect((await repo.loadLedger()).tx.length, a.tx.length);
   });
 
-  test('lançar saída no cartão não muda o saldo; na conta muda', () async {
-    await repo.seedIfEmpty();
-    final before = (await repo.loadLedger()).balance();
-    await repo.addTx(date: '2026-03-20', type: TxType.expense, amountCents: 1000,
-        desc: 'x', cat: 'Outros', pay: 'c1');
-    expect((await repo.loadLedger()).balance(), before);
-    await repo.addTx(date: '2026-03-20', type: TxType.expense, amountCents: 1000,
-        desc: 'y', cat: 'Outros', pay: payAccount);
-    expect((await repo.loadLedger()).balance(), before - 1000);
+  group('cartões', () {
+    test('cria com fechamento, vencimento e cor; aparece no ledger', () async {
+      await repo.seedIfEmpty();
+      final id = await repo.addCard(
+          name: '  Meu Banco  ', closingDay: 25, dueDay: 5, color: cardColors[2]);
+      final c = (await repo.loadLedger()).cards.single;
+      expect((c.id, c.name, c.closingDay, c.dueDay, c.color),
+          (id, 'Meu Banco', 25, 5, cardColors[2]));
+    });
+
+    test('valida nome, fechamento 1..28 e vencimento 1..31', () async {
+      expect(() => repo.addCard(name: '', closingDay: 10, dueDay: 20), throwsArgumentError);
+      expect(() => repo.addCard(name: 'X', closingDay: 29, dueDay: 20), throwsArgumentError);
+      expect(() => repo.addCard(name: 'X', closingDay: 0, dueDay: 20), throwsArgumentError);
+      expect(() => repo.addCard(name: 'X', closingDay: 10, dueDay: 32), throwsArgumentError);
+      expect(() => repo.addCard(name: 'X', closingDay: 10, dueDay: 0), throwsArgumentError);
+      await repo.addCard(name: 'X', closingDay: 28, dueDay: 31); // limites valem
+    });
+
+    test('nome repetido (sem ligar para maiúsculas) é recusado', () async {
+      await newCard('Nubank');
+      expect(() => newCard('nubank'), throwsArgumentError);
+    });
+
+    test('edita sem conflitar consigo mesmo', () async {
+      final id = await newCard('Nubank');
+      await repo.updateCard(id,
+          name: 'Nubank', closingDay: 15, dueDay: 22, color: cardColors[1]);
+      final c = (await repo.loadLedger()).cards.single;
+      expect((c.closingDay, c.dueDay, c.color), (15, 22, cardColors[1]));
+    });
+
+    test('só apaga cartão sem compras', () async {
+      final id = await newCard();
+      await repo.addPurchase(
+          date: '2026-03-10', type: TxType.expense, amountCents: 1000,
+          desc: 'x', cat: 'Outros', pay: id);
+      expect(await repo.deleteCard(id), isFalse);
+      expect((await repo.loadLedger()).cards.length, 1);
+      final vazio = await newCard('Outro');
+      expect(await repo.deleteCard(vazio), isTrue);
+    });
   });
 
-  test('entrada sempre fica na conta', () async {
-    await repo.seedIfEmpty();
-    await repo.addTx(date: '2026-03-20', type: TxType.income, amountCents: 500,
-        desc: 'z', cat: 'Extra', pay: 'c1');
-    final l = await repo.loadLedger();
-    expect(l.tx.last.pay, payAccount);
-  });
+  group('lançamentos', () {
+    test('saída no cartão não muda o saldo; na conta muda', () async {
+      await repo.seedIfEmpty();
+      final id = await newCard();
+      final before = (await repo.loadLedger()).balance();
+      await repo.addTx(
+          date: '2026-03-20', type: TxType.expense, amountCents: 1000,
+          desc: 'x', cat: 'Outros', pay: id);
+      expect((await repo.loadLedger()).balance(), before);
+      await repo.addTx(
+          date: '2026-03-20', type: TxType.expense, amountCents: 1000,
+          desc: 'y', cat: 'Outros', pay: payAccount);
+      expect((await repo.loadLedger()).balance(), before - 1000);
+    });
 
-  test('fechamento aceita 1..28 e rejeita fora', () async {
-    await repo.seedIfEmpty();
-    await repo.setClosingDay('c2', 20);
-    expect((await repo.loadLedger()).cards.last.closingDay, 20);
-    expect(() => repo.setClosingDay('c2', 29), throwsArgumentError);
-    expect(() => repo.setClosingDay('c2', 0), throwsArgumentError);
+    test('entrada sempre fica na conta e nunca é parcelada', () async {
+      await repo.seedIfEmpty();
+      final id = await newCard();
+      await repo.addPurchase(
+          date: '2026-03-20', type: TxType.income, amountCents: 500,
+          desc: 'z', cat: 'Extra', pay: id, installments: 4);
+      final l = await repo.loadLedger();
+      final z = l.tx.where((t) => t.desc == 'z').toList();
+      expect(z.length, 1);
+      expect(z.single.pay, payAccount);
+    });
+
+    test('compra parcelada: uma parcela por mês, soma exata, mesmo grupo', () async {
+      final id = await newCard();
+      await repo.addPurchase(
+          date: '2026-01-31', type: TxType.expense, amountCents: 100000,
+          desc: 'Notebook', cat: 'Compras online', pay: id, installments: 3);
+      final tx = (await repo.loadLedger())
+          .tx
+          .where((t) => t.desc == 'Notebook')
+          .toList()
+        ..sort((a, b) => a.installmentNo.compareTo(b.installmentNo));
+      expect(tx.map((t) => t.date), ['2026-01-31', '2026-02-28', '2026-03-31']);
+      expect(tx.map((t) => t.amountCents), [33334, 33333, 33333]);
+      expect(tx.map((t) => '${t.installmentNo}/${t.installmentTotal}'),
+          ['1/3', '2/3', '3/3']);
+      expect(tx.map((t) => t.groupId).toSet().length, 1);
+      expect(tx.first.groupId, isNotNull);
+    });
+
+    test('à vista no cartão: 1 lançamento sem grupo', () async {
+      final id = await newCard();
+      await repo.addPurchase(
+          date: '2026-03-10', type: TxType.expense, amountCents: 5000,
+          desc: 'x', cat: 'Outros', pay: id);
+      final t = (await repo.loadLedger()).tx.single;
+      expect((t.installmentNo, t.installmentTotal, t.groupId), (1, 1, null));
+    });
+
+    test('parcelas com pagamento na conta ficam à vista', () async {
+      await repo.addPurchase(
+          date: '2026-03-10', type: TxType.expense, amountCents: 5000,
+          desc: 'x', cat: 'Outros', pay: payAccount, installments: 5);
+      expect((await repo.loadLedger()).tx.length, 1);
+    });
+
+    test('recusa parcelas fora de 1..24 e valor não positivo, sem gravar nada', () async {
+      final id = await newCard();
+      Future<void> go(int cents, int n) => repo.addPurchase(
+          date: '2026-03-10', type: TxType.expense, amountCents: cents,
+          desc: 'x', cat: 'Outros', pay: id, installments: n);
+      expect(() => go(1000, 0), throwsArgumentError);
+      expect(() => go(1000, 25), throwsArgumentError);
+      expect(() => go(0, 2), throwsArgumentError);
+      expect((await repo.loadLedger()).tx, isEmpty);
+    });
   });
 
   test('watchLedger emite após mudança', () async {
     await repo.seedIfEmpty();
-    final first = await repo.watchLedger().first;
-    expect(first.tx, isNotEmpty);
+    expect((await repo.watchLedger().first).tx, isNotEmpty);
+  });
+
+  test('migração v1 → v2 preserva dados e acrescenta colunas', () async {
+    final old = AppDatabase(NativeDatabase.memory(setup: (raw) {
+      raw.execute('CREATE TABLE transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+          'date TEXT NOT NULL, type TEXT NOT NULL, amount_cents INTEGER NOT NULL, '
+          'description TEXT NOT NULL, category TEXT NOT NULL, pay TEXT NOT NULL)');
+      raw.execute('CREATE TABLE cards (id TEXT NOT NULL PRIMARY KEY, '
+          'name TEXT NOT NULL, closing_day INTEGER)');
+      raw.execute('CREATE TABLE settings (id INTEGER NOT NULL PRIMARY KEY, '
+          'open_balance_cents INTEGER NOT NULL DEFAULT 0)');
+      raw.execute("INSERT INTO transactions (date,type,amount_cents,description,category,pay) "
+          "VALUES ('2026-03-01','out',1234,'Antigo','Outros','c1')");
+      raw.execute("INSERT INTO cards (id,name,closing_day) VALUES ('c1','Velho',10)");
+      raw.execute('INSERT INTO settings VALUES (1, 5000)');
+      raw.execute('PRAGMA user_version = 1');
+    }));
+    addTearDown(old.close);
+    final l = await LedgerRepository(old).loadLedger();
+    expect(l.tx.single.amountCents, 1234);
+    expect((l.tx.single.installmentNo, l.tx.single.installmentTotal), (1, 1));
+    expect(l.cards.single.name, 'Velho');
+    expect(l.cards.single.closingDay, 10);
+    expect(l.cards.single.dueDay, isNull); // vira pendência
+    expect(l.openBalanceCents, 5000);
   });
 }

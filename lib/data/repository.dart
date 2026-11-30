@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:drift/drift.dart';
 
+import '../domain/installments.dart';
 import '../domain/ledger.dart';
 import '../domain/models.dart';
 import '../domain/seed.dart';
@@ -22,10 +23,18 @@ class LedgerRepository {
         desc: r.description,
         cat: r.category,
         pay: r.pay,
+        installmentNo: r.installmentNo,
+        installmentTotal: r.installmentTotal,
+        groupId: r.groupId,
       );
 
-  CardAccount _card(CardRow r) =>
-      CardAccount(id: r.id, name: r.name, closingDay: r.closingDay);
+  CardAccount _card(CardRow r) => CardAccount(
+        id: r.id,
+        name: r.name,
+        closingDay: r.closingDay,
+        dueDay: r.dueDay,
+        color: r.color,
+      );
 
   /// Emite um novo [Ledger] a cada mudança em qualquer tabela.
   Stream<Ledger> watchLedger() {
@@ -76,6 +85,44 @@ class LedgerRepository {
     );
   }
 
+  /// Lança uma compra. No cartão com [installments] > 1 cria uma parcela por
+  /// fatura: valor dividido (centavos que sobram na 1ª) e uma data por mês.
+  /// Entradas e pagamentos na conta nunca são parcelados.
+  Future<void> addPurchase({
+    required String date,
+    required TxType type,
+    required int amountCents,
+    required String desc,
+    required String cat,
+    required String pay,
+    int installments = 1,
+  }) async {
+    if (amountCents <= 0) throw ArgumentError.value(amountCents, 'amountCents');
+    final onCard = type == TxType.expense && pay != payAccount;
+    final n = onCard ? installments : 1;
+    if (n < 1 || n > maxInstallments) {
+      throw ArgumentError.value(installments, 'installments', 'de 1 a $maxInstallments');
+    }
+    final parts = splitInstallments(amountCents, n);
+    final group = n > 1 ? DateTime.now().microsecondsSinceEpoch.toString() : null;
+    await _db.batch((b) {
+      b.insertAll(_db.transactions, [
+        for (var i = 0; i < n; i++)
+          TransactionsCompanion.insert(
+            date: installmentDate(date, i),
+            type: type.code,
+            amountCents: parts[i],
+            description: desc,
+            category: cat,
+            pay: type == TxType.income ? payAccount : pay,
+            installmentNo: Value(i + 1),
+            installmentTotal: Value(n),
+            groupId: Value(group),
+          ),
+      ]);
+    });
+  }
+
   Future<void> addTx({
     required String date,
     required TxType type,
@@ -83,23 +130,71 @@ class LedgerRepository {
     required String desc,
     required String cat,
     required String pay,
-  }) async {
-    await _db.into(_db.transactions).insert(TransactionsCompanion.insert(
-          date: date,
-          type: type.code,
-          amountCents: amountCents,
-          description: desc,
-          category: cat,
-          pay: type == TxType.income ? payAccount : pay,
-        ));
+  }) =>
+      addPurchase(
+          date: date, type: type, amountCents: amountCents, desc: desc, cat: cat, pay: pay);
+
+  static String? validateCard(String name, int? closing, int? due, List<CardAccount> others) {
+    final n = name.trim();
+    if (n.isEmpty) return 'Dê um nome ao cartão.';
+    if (n.length > 30) return 'Use até 30 letras no nome.';
+    if (others.any((c) => c.name.trim().toLowerCase() == n.toLowerCase())) {
+      return 'Já existe um cartão com esse nome.';
+    }
+    if (closing == null || closing < 1 || closing > 28) {
+      return 'O fechamento deve ser um dia de 1 a 28.';
+    }
+    if (due == null || due < 1 || due > 31) return 'O vencimento deve ser um dia de 1 a 31.';
+    return null;
   }
 
-  Future<void> setClosingDay(String cardId, int day) async {
-    if (day < 1 || day > 28) {
-      throw ArgumentError.value(day, 'day', 'fechamento deve ser de 1 a 28');
-    }
-    await (_db.update(_db.cards)..where((c) => c.id.equals(cardId)))
-        .write(CardsCompanion(closingDay: Value(day)));
+  /// Cria um cartão. Lança [ArgumentError] com a mensagem se algo for inválido.
+  Future<String> addCard({
+    required String name,
+    required int closingDay,
+    required int dueDay,
+    int color = 0xFF6FA8F2,
+  }) async {
+    final cards = (await loadLedger()).cards;
+    final err = validateCard(name, closingDay, dueDay, cards);
+    if (err != null) throw ArgumentError(err);
+    final id = 'c${DateTime.now().microsecondsSinceEpoch}';
+    await _db.into(_db.cards).insert(CardsCompanion.insert(
+          id: id,
+          name: name.trim(),
+          closingDay: Value(closingDay),
+          dueDay: Value(dueDay),
+          color: Value(color),
+        ));
+    return id;
+  }
+
+  Future<void> updateCard(
+    String id, {
+    required String name,
+    required int closingDay,
+    required int dueDay,
+    required int color,
+  }) async {
+    final cards = (await loadLedger()).cards.where((c) => c.id != id).toList();
+    final err = validateCard(name, closingDay, dueDay, cards);
+    if (err != null) throw ArgumentError(err);
+    await (_db.update(_db.cards)..where((c) => c.id.equals(id))).write(CardsCompanion(
+      name: Value(name.trim()),
+      closingDay: Value(closingDay),
+      dueDay: Value(dueDay),
+      color: Value(color),
+    ));
+  }
+
+  /// Só apaga cartão sem compras, para não deixar lançamentos órfãos.
+  /// Retorna false se houver compras.
+  Future<bool> deleteCard(String id) async {
+    final used = await (_db.select(_db.transactions)..where((t) => t.pay.equals(id)))
+        .get();
+    if (used.isNotEmpty) return false;
+    await (_db.delete(_db.cards)..where((c) => c.id.equals(id))).go();
+    return true;
   }
 
   /// Apaga tudo e recria os dados de exemplo.
@@ -124,7 +219,11 @@ class LedgerRepository {
         b.insertAll(_db.cards, [
           for (final c in seed.cards)
             CardsCompanion.insert(
-                id: c.id, name: c.name, closingDay: Value(c.closingDay))
+                id: c.id,
+                name: c.name,
+                closingDay: Value(c.closingDay),
+                dueDay: Value(c.dueDay),
+                color: Value(c.color))
         ]);
         b.insert(
             _db.settings,

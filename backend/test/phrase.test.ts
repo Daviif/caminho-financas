@@ -23,7 +23,18 @@ test("validateRequest rejeita entradas ruins", () => {
 
 test("validateParsed aceita resposta válida", () => {
   const r = validateParsed({ type: "out", amountCents: 2000, cat: "Alimentação", pay: "c1", date: "2026-03-01", desc: "Café" }, req);
-  assert.deepEqual(r, { type: "out", amountCents: 2000, cat: "Alimentação", pay: "c1", date: "2026-03-01", desc: "Café" });
+  assert.deepEqual(r, { type: "out", amountCents: 2000, cat: "Alimentação", pay: "c1", date: "2026-03-01", desc: "Café", installments: 1 });
+});
+
+test("installments: opcional, só no cartão, de 1 a 24", () => {
+  const ok = { type: "out", amountCents: 60000, cat: "Compras online", pay: "c1", date: "2026-03-01", desc: "Notebook" };
+  assert.equal(validateParsed(ok, req)?.installments, 1);
+  assert.equal(validateParsed({ ...ok, installments: 3 }, req)?.installments, 3);
+  assert.equal(validateParsed({ ...ok, pay: "acc", installments: 3 }, req)?.installments, 1);
+  assert.equal(validateParsed({ ...ok, installments: 0 }, req), null);
+  assert.equal(validateParsed({ ...ok, installments: 25 }, req), null);
+  assert.equal(validateParsed({ ...ok, installments: 2.5 }, req), null);
+  assert.equal(validateParsed({ ...ok, installments: "3" }, req), null);
 });
 
 test("validateParsed rejeita categoria inventada, valor não inteiro, cartão inexistente", () => {

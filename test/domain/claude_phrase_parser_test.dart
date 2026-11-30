@@ -10,8 +10,8 @@ import 'package:http/testing.dart';
 
 void main() {
   final cards = [
-    const CardAccount(id: 'c1', name: 'Cartão Azul', closingDay: 12),
-    const CardAccount(id: 'c2', name: 'Cartão Roxo'),
+    const CardAccount(id: 'c1', name: 'Nubank', closingDay: 12),
+    const CardAccount(id: 'c2', name: 'Itaú'),
   ];
   final rules = RulePhraseParser(clock: () => DateTime(2026, 3, 1));
   final ok = {
@@ -34,13 +34,25 @@ void main() {
       seen = r;
       return http.Response.bytes(utf8.encode(jsonEncode(ok)), 200);
     }));
-    final r = await p.parse('20 café no cartão azul', cards);
+    final r = await p.parse('20 café no nubank', cards);
     expect(r!.desc, 'Café IA');
     expect(r.pay, 'c1');
     expect(seen.headers['authorization'], 'Bearer tok');
     final body = jsonDecode(seen.body) as Map;
     expect(body['today'], '2026-03-01');
     expect((body['cards'] as List).length, 2);
+  });
+
+  test('parcelas da IA são aceitas só no cartão e dentro do limite', () async {
+    Future<ParsedPhrase?> run(Map<String, Object?> body) => parserWith(MockClient(
+            (_) async => http.Response.bytes(utf8.encode(jsonEncode(body)), 200)))
+        .parse('600 notebook', cards);
+    expect((await run({...ok, 'installments': 3}))!.installments, 3);
+    expect((await run({...ok, 'pay': 'acc', 'installments': 3}))!.installments, 1);
+    expect((await run(ok))!.installments, 1);
+    // inválida → cai nas regras (que não acham parcelas em '600 notebook')
+    expect((await run({...ok, 'installments': 99}))!.desc, 'Notebook');
+    expect((await run({...ok, 'installments': 0}))!.desc, 'Notebook');
   });
 
   test('offline: cai nas regras', () async {

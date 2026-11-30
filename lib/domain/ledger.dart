@@ -1,6 +1,17 @@
 import '../core/dates.dart';
 import 'models.dart';
 
+/// Intervalo (inclusive) de uma fatura e a data de vencimento, se conhecida.
+class InvoiceCycle {
+  const InvoiceCycle(this.start, this.end, this.due);
+  final String start; // YYYY-MM-DD
+  final String end; // dia do fechamento
+  final String? due; // YYYY-MM-DD
+
+  @override
+  String toString() => 'InvoiceCycle($start..$end, vence $due)';
+}
+
 class CategoryTotal {
   CategoryTotal(this.cat);
   final String cat;
@@ -46,23 +57,63 @@ class Ledger {
     return b;
   }
 
-  /// Primeiro dia (inclusive) do ciclo atual da fatura: dia seguinte ao
-  /// último fechamento.
-  static String cycleStart(int closingDay, DateTime now) {
-    final start = now.day > closingDay
-        ? DateTime(now.year, now.month, closingDay + 1)
-        : DateTime(now.year, now.month - 1, closingDay + 1);
-    return ymd(start);
+  /// Ciclo de fatura que contém [ref] (ou o k-ésimo seguinte, com [offset]).
+  /// O dia do fechamento ainda pertence à fatura que fecha; a próxima começa
+  /// no dia seguinte. Sem fechamento informado, usa o mês de [ref].
+  static InvoiceCycle cycleOf(CardAccount c, DateTime ref, {int offset = 0}) {
+    final cd = c.closingDay;
+    var ym = ymd(ref).substring(0, 7);
+    if (cd == null) {
+      final m = addMonths(ym, offset);
+      return InvoiceCycle('$m-01', '$m-${daysIn(m).toString().padLeft(2, '0')}', null);
+    }
+    if (ref.day > cd) ym = addMonths(ym, 1); // mês em que esta fatura fecha
+    final endYm = addMonths(ym, offset);
+    final startYm = addMonths(endYm, -1);
+    String two(int n) => n.toString().padLeft(2, '0');
+    String? due;
+    final dd = c.dueDay;
+    if (dd != null) {
+      // Vence no mesmo mês do fechamento se o dia for depois dele; senão no seguinte.
+      final dueYm = dd > cd ? endYm : addMonths(endYm, 1);
+      due = '$dueYm-${two(dd > daysIn(dueYm) ? daysIn(dueYm) : dd)}';
+    }
+    return InvoiceCycle('$startYm-${two(cd + 1)}', '$endYm-${two(cd)}', due);
   }
 
-  /// Fatura estimada. Sem fechamento, usa o mês corrente.
-  int invoice(CardAccount c, DateTime now) {
-    final from = c.closingDay != null
-        ? cycleStart(c.closingDay!, now)
-        : '${ymd(now).substring(0, 7)}-01';
-    return sum(tx.where(
-        (t) => t.pay == c.id && t.type == TxType.expense && t.date.compareTo(from) >= 0));
+  /// Primeiro dia (inclusive) do ciclo atual da fatura.
+  static String cycleStart(int closingDay, DateTime now) =>
+      cycleOf(CardAccount(id: '', name: '', closingDay: closingDay), now).start;
+
+  /// Fatura estimada do ciclo atual (ou de um seguinte, com [offset]): soma das
+  /// saídas no cartão dentro do ciclo, parcelas incluídas.
+  int invoice(CardAccount c, DateTime now, {int offset = 0}) {
+    final cy = cycleOf(c, now, offset: offset);
+    return invoiceOf(c, cy);
   }
+
+  int invoiceOf(CardAccount c, InvoiceCycle cy) => sum(tx.where((t) =>
+      t.pay == c.id &&
+      t.type == TxType.expense &&
+      t.date.compareTo(cy.start) >= 0 &&
+      t.date.compareTo(cy.end) <= 0));
+
+  /// Compras do ciclo, da mais recente para a mais antiga.
+  List<Tx> invoiceTx(CardAccount c, InvoiceCycle cy) => tx
+      .where((t) =>
+          t.pay == c.id &&
+          t.type == TxType.expense &&
+          t.date.compareTo(cy.start) >= 0 &&
+          t.date.compareTo(cy.end) <= 0)
+      .toList()
+    ..sort((a, b) {
+      final k = b.date.compareTo(a.date);
+      return k != 0 ? k : b.id.compareTo(a.id);
+    });
+
+  /// Parcelas futuras ainda por vir (data depois de [now]) neste cartão.
+  int committedInstallments(CardAccount c, DateTime now) => sum(tx.where((t) =>
+      t.pay == c.id && t.isInstallment && t.date.compareTo(ymd(now)) > 0));
 
   /// Variação percentual arredondada; null se a base for zero.
   static int? pct(int current, int previous) =>

@@ -66,7 +66,7 @@ class TxRowView extends StatelessWidget {
             Text(tx.desc, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: body(15, w: FontWeight.w500)),
             const SizedBox(height: 2),
-            Text('${tx.cat} · ${card?.name ?? 'Conta'}',
+            Text('${tx.cat} · ${card?.name ?? 'Conta'}${tx.isInstallment ? ' · ${tx.installmentNo}/${tx.installmentTotal}' : ''}',
                 style: body(12, color: AppColors.muted)),
           ]),
         ),
@@ -135,8 +135,10 @@ String signedPct(int? p, {String none = 'novo'}) =>
     p == null ? none : '${p >= 0 ? '+' : ''}$p%';
 
 extension LedgerX on Ledger {
-  List<Tx> recent(int n) {
-    final l = [...tx]..sort((a, b) {
+  /// Últimos lançamentos já ocorridos (parcelas futuras ficam de fora).
+  List<Tx> recent(int n, DateTime now) {
+    final today = ymd(now);
+    final l = tx.where((t) => t.date.compareTo(today) <= 0).toList()..sort((a, b) {
         final c = b.date.compareTo(a.date);
         return c != 0 ? c : b.id.compareTo(a.id);
       });
