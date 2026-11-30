@@ -1,0 +1,145 @@
+import 'package:flutter/material.dart';
+
+import '../../domain/ledger.dart';
+import '../../domain/models.dart';
+import '../dates.dart';
+import '../money.dart';
+import '../theme.dart';
+
+class AppCard extends StatelessWidget {
+  const AppCard({super.key, required this.child, this.title, this.trailing});
+  final Widget child;
+  final String? title;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.line),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (title != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                Flexible(child: Text(title!, style: display(15), overflow: TextOverflow.ellipsis)),
+                if (trailing != null) trailing!,
+              ]),
+            ),
+          child,
+        ]),
+      );
+}
+
+class Dot extends StatelessWidget {
+  const Dot(this.color, {super.key});
+  final int color;
+  @override
+  Widget build(BuildContext context) => Container(
+      width: 10, height: 10,
+      decoration: BoxDecoration(color: Color(color), shape: BoxShape.circle));
+}
+
+class TxRowView extends StatelessWidget {
+  const TxRowView({super.key, required this.tx, required this.cards, this.first = false});
+  final Tx tx;
+  final List<CardAccount> cards;
+  final bool first;
+
+  @override
+  Widget build(BuildContext context) {
+    final card = cards.where((c) => c.id == tx.pay).firstOrNull;
+    final income = tx.type == TxType.income;
+    return Container(
+      padding: EdgeInsets.fromLTRB(0, first ? 0 : 10, 0, 10),
+      decoration: BoxDecoration(
+          border: first ? null : const Border(top: BorderSide(color: AppColors.line))),
+      child: Row(children: [
+        Dot(categoryColor(tx.cat)),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(tx.desc, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: body(15, w: FontWeight.w500)),
+            const SizedBox(height: 2),
+            Text('${tx.cat} · ${card?.name ?? 'Conta'}',
+                style: body(12, color: AppColors.muted)),
+          ]),
+        ),
+        Text('${income ? '+' : '−'} ${brl(tx.amountCents)}',
+            style: body(15, w: FontWeight.w700,
+                color: income ? AppColors.inn : AppColors.text)),
+      ]),
+    );
+  }
+}
+
+/// Lista de transações com a primeira sem divisória.
+class TxList extends StatelessWidget {
+  const TxList({super.key, required this.txs, required this.cards, this.empty});
+  final List<Tx> txs;
+  final List<CardAccount> cards;
+  final String? empty;
+
+  @override
+  Widget build(BuildContext context) {
+    if (txs.isEmpty) {
+      return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Text(empty ?? 'Nada por aqui.', style: body(13, color: AppColors.muted)));
+    }
+    return Column(children: [
+      for (var i = 0; i < txs.length; i++)
+        TxRowView(tx: txs[i], cards: cards, first: i == 0),
+    ]);
+  }
+}
+
+class MonthNav extends StatelessWidget {
+  const MonthNav({super.key, required this.ym, required this.onChange});
+  final String ym;
+  final ValueChanged<String> onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = monthLabel(ym).split(' de ').first;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      _arrow(Icons.chevron_left, 'Mês anterior', () => onChange(addMonths(ym, -1))),
+      SizedBox(
+          width: 112,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text('${label[0].toUpperCase()}${label.substring(1)} ${ym.substring(0, 4)}',
+                maxLines: 1, style: body(14, w: FontWeight.w500)),
+          )),
+      _arrow(Icons.chevron_right, 'Próximo mês', () => onChange(addMonths(ym, 1))),
+    ]);
+  }
+
+  Widget _arrow(IconData i, String label, VoidCallback f) => Semantics(
+        button: true,
+        label: label,
+        child: InkResponse(
+          onTap: f,
+          radius: 20,
+          child: SizedBox(width: 32, height: 40, child: Icon(i, color: AppColors.muted)),
+        ),
+      );
+}
+
+String signedPct(int? p, {String none = 'novo'}) =>
+    p == null ? none : '${p >= 0 ? '+' : ''}$p%';
+
+extension LedgerX on Ledger {
+  List<Tx> recent(int n) {
+    final l = [...tx]..sort((a, b) {
+        final c = b.date.compareTo(a.date);
+        return c != 0 ? c : b.id.compareTo(a.id);
+      });
+    return l.take(n).toList();
+  }
+}

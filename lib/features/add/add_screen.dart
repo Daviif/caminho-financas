@@ -1,0 +1,364 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/dates.dart';
+import '../../core/money.dart';
+import '../../core/providers.dart';
+import '../../core/theme.dart';
+import '../../core/widgets/common.dart';
+import '../../domain/models.dart';
+
+class AddScreen extends ConsumerStatefulWidget {
+  const AddScreen({super.key});
+  @override
+  ConsumerState<AddScreen> createState() => _AddScreenState();
+}
+
+class _AddScreenState extends ConsumerState<AddScreen> {
+  TxType _type = TxType.expense;
+  String _amt = '';
+  String? _cat;
+  String _pay = payAccount;
+  String _date = ymd(DateTime.now());
+  final _desc = TextEditingController();
+  final _phrase = TextEditingController();
+  bool _done = false;
+
+  @override
+  void dispose() {
+    _desc.dispose();
+    _phrase.dispose();
+    super.dispose();
+  }
+
+  void _toast(String m) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(m), duration: const Duration(seconds: 2)));
+
+  void _key(String k) {
+    var s = _amt;
+    if (k == 'back') {
+      s = s.isEmpty ? s : s.substring(0, s.length - 1);
+    } else if (k == ',') {
+      if (!s.contains(',')) s = '${s.isEmpty ? '0' : s},';
+    } else {
+      final dec = s.contains(',') ? s.split(',')[1] : null;
+      if ((dec == null || dec.length < 2) && s.replaceAll(',', '').length < 9) s += k;
+    }
+    setState(() => _amt = s);
+  }
+
+  void _setType(TxType t) => setState(() {
+        _type = t;
+        _cat = null;
+        _pay = payAccount;
+      });
+
+  Future<void> _fromPhrase() async {
+    final cards = ref.read(ledgerProvider).value?.cards ?? const [];
+    final r = await ref.read(phraseParserProvider).parse(_phrase.text, cards);
+    if (!mounted) return;
+    if (r == null) {
+      _toast('Não achei um valor. Tente "20 café".');
+      return;
+    }
+    final cents = r.amountCents;
+    final s = '${cents ~/ 100}${cents % 100 == 0 ? '' : ',${(cents % 100).toString().padLeft(2, '0')}'}';
+    setState(() {
+      _type = r.type;
+      _amt = s.endsWith('0') && s.contains(',') ? s.substring(0, s.length - 1) : s;
+      _desc.text = r.desc;
+      _cat = r.cat;
+      _pay = r.pay;
+      _date = r.date;
+    });
+    _toast('Confira e toque em Lançar');
+  }
+
+  Future<void> _save() async {
+    final cents = centsFromTyped(_amt);
+    if (cents <= 0) return _toast('Digite um valor maior que zero.');
+    if (_cat == null) return _toast('Escolha uma categoria.');
+    await ref.read(repositoryProvider).addTx(
+          date: _date,
+          type: _type,
+          amountCents: cents,
+          desc: _desc.text.trim().isEmpty ? _cat! : _desc.text.trim(),
+          cat: _cat!,
+          pay: _pay,
+        );
+    ref.read(monthProvider.notifier).set(ymOf(_date));
+    setState(() => _done = true);
+    await Future<void>.delayed(const Duration(milliseconds: 1000));
+    if (!mounted) return;
+    _toast('Transação adicionada');
+    context.go('/');
+  }
+
+  Future<void> _pickDate() async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: parseYmd(_date),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (d != null) setState(() => _date = ymd(d));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cards = ref.watch(ledgerProvider).value?.cards ?? const <CardAccount>[];
+    final out = _type == TxType.expense;
+    final cats = out ? expenseCategories : incomeCategories;
+
+    return Stack(children: [
+      ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        children: [
+          Row(children: [
+            const Icon(Icons.timeline, color: AppColors.accent, size: 22),
+            const SizedBox(width: 8),
+            Text('Novo lançamento', style: display(18)),
+          ]),
+          const SizedBox(height: 16),
+          Row(children: [
+            Expanded(
+              child: TextField(
+                key: const Key('phrase'),
+                controller: _phrase,
+                style: body(15),
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _fromPhrase(),
+                decoration: _dec('Ex.: 20 café no cartão azul'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton(
+              key: const Key('phraseBtn'),
+              onPressed: _fromPhrase,
+              style: OutlinedButton.styleFrom(
+                  backgroundColor: AppColors.surface2,
+                  side: const BorderSide(color: AppColors.line),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+              child: Text('Preencher', style: body(15, w: FontWeight.w500)),
+            ),
+          ]),
+          const SizedBox(height: 16),
+          _seg(),
+          const SizedBox(height: 16),
+          Center(child: Text('QUANTO FOI?', style: body(12, color: AppColors.muted))),
+          const SizedBox(height: 4),
+          Center(
+            child: Text(brl(centsFromTyped(_amt)),
+                key: const Key('amount'),
+                style: display(46, color: out ? AppColors.text : AppColors.inn)),
+          ),
+          const SizedBox(height: 16),
+          Text('O que foi?', style: body(12, color: AppColors.muted)),
+          const SizedBox(height: 6),
+          TextField(
+            key: const Key('desc'),
+            controller: _desc,
+            style: body(15),
+            decoration: _dec(out ? 'Ex.: almoço' : 'Ex.: salário'),
+          ),
+          const SizedBox(height: 16),
+          Text('Categoria', style: body(12, color: AppColors.muted)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final c in cats)
+              _chip(c.name, _cat == c.name, () => setState(() => _cat = c.name), dot: c.color),
+          ]),
+          if (out) ...[
+            const SizedBox(height: 16),
+            Text('Pagamento', style: body(12, color: AppColors.muted)),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              _chip('Conta', _pay == payAccount, () => setState(() => _pay = payAccount)),
+              for (final c in cards)
+                _chip(c.name, _pay == c.id, () => setState(() => _pay = c.id)),
+            ]),
+          ],
+          const SizedBox(height: 16),
+          Text('Data', style: body(12, color: AppColors.muted)),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: _chip(_date == ymd(DateTime.now()) ? 'Hoje · ${dayLabel(_date)}' : dayLabel(_date),
+                false, _pickDate, icon: Icons.calendar_today_outlined),
+          ),
+          const SizedBox(height: 16),
+          _keypad(),
+          const SizedBox(height: 16),
+          FilledButton(
+            key: const Key('save'),
+            onPressed: _done ? null : _save,
+            style: FilledButton.styleFrom(
+                backgroundColor: AppColors.accent, foregroundColor: AppColors.accentInk,
+                padding: const EdgeInsets.all(15),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+            child: Text(out ? 'Lançar gasto' : 'Lançar entrada',
+                style: body(16, w: FontWeight.w700, color: AppColors.accentInk)),
+          ),
+        ],
+      ),
+      if (_done) const _DoneOverlay(),
+    ]);
+  }
+
+  InputDecoration _dec(String hint) => InputDecoration(
+        hintText: hint,
+        hintStyle: body(15, color: AppColors.muted),
+        filled: true,
+        fillColor: AppColors.surface,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+        enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: AppColors.line)),
+        focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: AppColors.accent)),
+      );
+
+  Widget _seg() {
+    Widget b(String t, TxType v, Color bg, Color fg) {
+      final on = _type == v;
+      return Expanded(
+        child: GestureDetector(
+          onTap: () => _setType(v),
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+                color: on ? bg : Colors.transparent, borderRadius: BorderRadius.circular(9)),
+            alignment: Alignment.center,
+            child: Text(t, style: body(15, w: FontWeight.w500, color: on ? fg : AppColors.muted)),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.line)),
+      child: Row(children: [
+        b('Saída', TxType.expense, AppColors.out, const Color(0xFF2B0D08)),
+        b('Entrada', TxType.income, AppColors.inn, const Color(0xFF06241B)),
+      ]),
+    );
+  }
+
+  Widget _chip(String t, bool on, VoidCallback f, {int? dot, IconData? icon}) => GestureDetector(
+        onTap: f,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: on ? AppColors.surface2 : AppColors.surface,
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(color: on ? AppColors.accent : AppColors.line),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (dot != null) ...[Dot(dot), const SizedBox(width: 6)],
+            if (icon != null) ...[Icon(icon, size: 14, color: AppColors.muted), const SizedBox(width: 6)],
+            Text(t, style: body(13)),
+          ]),
+        ),
+      );
+
+  Widget _keypad() {
+    Widget k(String label, String v, {String? sem}) => Semantics(
+          button: true,
+          label: sem ?? label,
+          child: GestureDetector(
+            onTap: () => _key(v),
+            child: Container(
+              key: Key('key_$v'),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.line)),
+              child: Text(label, style: display(22, w: FontWeight.w500)),
+            ),
+          ),
+        );
+    return GridView.count(
+      crossAxisCount: 3,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      mainAxisSpacing: 8,
+      crossAxisSpacing: 8,
+      childAspectRatio: 2.1,
+      children: [
+        for (var i = 1; i <= 9; i++) k('$i', '$i'),
+        k(',', ','),
+        k('0', '0'),
+        k('⌫', 'back', sem: 'Apagar'),
+      ],
+    );
+  }
+}
+
+class _DoneOverlay extends StatelessWidget {
+  const _DoneOverlay();
+  @override
+  Widget build(BuildContext context) {
+    final reduce = MediaQuery.of(context).disableAnimations;
+    return Positioned.fill(
+      child: Container(
+        color: const Color(0xF012151C),
+        child: Center(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: reduce ? 1 : 0, end: 1),
+              duration: const Duration(milliseconds: 700),
+              builder: (_, t, __) => CustomPaint(size: const Size(96, 96), painter: _CheckPainter(t)),
+            ),
+            const SizedBox(height: 14),
+            Text('Registrado', style: display(22)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _CheckPainter extends CustomPainter {
+  _CheckPainter(this.t);
+  final double t;
+  @override
+  void paint(Canvas canvas, Size s) {
+    final p = Paint()
+      ..color = AppColors.inn
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5
+      ..strokeCap = StrokeCap.round;
+    final c = Offset(s.width / 2, s.height / 2);
+    final circleT = (t / 0.55).clamp(0.0, 1.0);
+    canvas.drawArc(Rect.fromCircle(center: c, radius: s.width * .46), -1.5708,
+        6.28318 * circleT, false, p);
+    final checkT = ((t - 0.45) / 0.55).clamp(0.0, 1.0);
+    if (checkT > 0) {
+      final a = Offset(s.width * .30, s.height * .52);
+      final b = Offset(s.width * .44, s.height * .66);
+      final d = Offset(s.width * .71, s.height * .36);
+      final path = Path()..moveTo(a.dx, a.dy);
+      if (checkT < .4) {
+        final q = checkT / .4;
+        path.lineTo(a.dx + (b.dx - a.dx) * q, a.dy + (b.dy - a.dy) * q);
+      } else {
+        path.lineTo(b.dx, b.dy);
+        final q = (checkT - .4) / .6;
+        path.lineTo(b.dx + (d.dx - b.dx) * q, b.dy + (d.dy - b.dy) * q);
+      }
+      canvas.drawPath(path, p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CheckPainter o) => o.t != t;
+}
