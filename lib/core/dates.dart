@@ -1,0 +1,39 @@
+String _p(int n) => n.toString().padLeft(2, '0');
+
+String ymd(DateTime d) => '${d.year}-${_p(d.month)}-${_p(d.day)}';
+String ymOf(String date) => date.substring(0, 7);
+
+DateTime parseYmd(String s) {
+  final p = s.split('-').map(int.parse).toList();
+  return DateTime(p[0], p[1], p[2]);
+}
+
+String addMonths(String ym, int k) {
+  final p = ym.split('-').map(int.parse).toList();
+  final d = DateTime(p[0], p[1] + k, 1);
+  return '${d.year}-${_p(d.month)}';
+}
+
+int daysIn(String ym) {
+  final p = ym.split('-').map(int.parse).toList();
+  return DateTime(p[0], p[1] + 1, 0).day;
+}
+
+const _months = [
+  'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
+  'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'
+];
+const _weekdays = [
+  'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira',
+  'sexta-feira', 'sábado', 'domingo'
+];
+
+String monthLabel(String ym) {
+  final p = ym.split('-').map(int.parse).toList();
+  return '${_months[p[1] - 1]} de ${p[0]}';
+}
+
+String dayLabel(String date) {
+  final d = parseYmd(date);
+  return '${_weekdays[d.weekday - 1]}, ${d.day} de ${_months[d.month - 1]}';
+}
