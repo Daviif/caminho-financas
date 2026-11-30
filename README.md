@@ -1,17 +1,17 @@
-# caminho_financas
+# Caminho Finanças
 
-A new Flutter project.
+App de controle de gastos em Flutter (iPhone/Android), SQLite local via Drift.
 
-## Getting Started
+- `lib/domain`: regras puras (saldo, fatura, variação, parser de frase). Valores em centavos.
+- `lib/data`: Drift (SQLite), repositório e seed de exemplo.
+- `lib/features`: telas Início, Lançar e Gastos.
+- `backend/`: função da frase por IA (opcional).
+- `ios/CaminhoWidget` + `tools/add_widget_target.rb`: widget (experimental).
+- `IOS.md`: como instalar no iPhone sem App Store e configurar o Toque nas Costas.
 
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```bash
+flutter pub get
+dart run build_runner build   # gera lib/data/db.g.dart
+flutter test
+flutter run
+```

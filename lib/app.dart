@@ -2,13 +2,31 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import 'core/theme.dart';
+import 'core/widget_sync.dart';
 import 'features/add/add_screen.dart';
 import 'features/home/home_screen.dart';
 import 'features/shell.dart';
 import 'features/spending/spending_screen.dart';
 
+const _knownPaths = {'/', '/add', '/spending'};
+
+/// Converte links como `caminho://app/add` (widget, Atalhos, Toque nas Costas)
+/// ou `caminho://add` em uma rota interna. Retorna null se nada a mudar.
+/// Qualquer destino desconhecido vira o Início.
+String? routeForLink(Uri u) {
+  var path = u.path;
+  if (u.scheme == 'caminho') {
+    path = (u.host.isEmpty || u.host == 'app') ? u.path : '/${u.host}${u.path}';
+  }
+  if (path.length > 1 && path.endsWith('/')) path = path.substring(0, path.length - 1);
+  if (path.isEmpty) path = '/';
+  if (!_knownPaths.contains(path)) path = '/';
+  return path == u.path && u.scheme != 'caminho' ? null : path;
+}
+
 GoRouter buildRouter({String initialLocation = '/'}) => GoRouter(
       initialLocation: initialLocation,
+      redirect: (context, state) => routeForLink(state.uri),
       routes: [
         ShellRoute(
           builder: (context, state, child) =>
@@ -44,8 +62,10 @@ class _CaminhoAppState extends State<CaminhoApp> {
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
         routerConfig: _router,
-        builder: (context, child) => DefaultTextStyle(
-            style: body(15), child: child ?? const SizedBox.shrink()),
+        builder: (context, child) => WidgetSync(
+          child: DefaultTextStyle(
+              style: body(15), child: child ?? const SizedBox.shrink()),
+        ),
       );
 }
 

@@ -1,0 +1,72 @@
+name: iOS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+        working-directory: backend
+
+  # Gera um IPA SEM assinatura. O SideStore/AltStore assina no seu iPhone com o
+  # seu Apple ID. Duas variantes: "plain" (sempre deve funcionar) e "widget"
+  # (experimental, com extensão de widget e App Group).
+  ipa:
+    needs: test
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [plain, widget]
+    continue-on-error: ${{ matrix.variant == 'widget' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+
+      - name: Adicionar alvo do widget
+        if: matrix.variant == 'widget'
+        run: |
+          gem install xcodeproj --no-document
+          ruby tools/add_widget_target.rb ios/Runner.xcodeproj
+
+      - name: Build sem assinatura
+        env:
+          PHRASE_API_URL: ${{ secrets.PHRASE_API_URL }}
+          PHRASE_API_TOKEN: ${{ secrets.PHRASE_API_TOKEN }}
+        run: |
+          flutter build ios --release --no-codesign \
+            --dart-define=PHRASE_API_URL="$PHRASE_API_URL" \
+            --dart-define=PHRASE_API_TOKEN="$PHRASE_API_TOKEN"
+
+      - name: Empacotar IPA
+        run: |
+          cd build/ios/iphoneos
+          rm -rf Payload && mkdir Payload
+          cp -R Runner.app Payload/
+          zip -qry "caminho-${{ matrix.variant }}.ipa" Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: caminho-${{ matrix.variant }}-ipa
+          path: build/ios/iphoneos/caminho-${{ matrix.variant }}.ipa
+          retention-days: 30
