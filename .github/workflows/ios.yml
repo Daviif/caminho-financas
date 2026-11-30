@@ -29,6 +29,8 @@ jobs:
   # (experimental, com extensão de widget e App Group).
   ipa:
     needs: test
+    # Em PRs não gera IPA: gasta minutos de macOS e PRs de forks não têm segredos.
+    if: github.event_name != 'pull_request'
     runs-on: macos-latest
     strategy:
       fail-fast: false

@@ -18,6 +18,9 @@ Apple ID gratuito e instala. Você não precisa de Mac.
 4. (Opcional) Frase por IA: em **Settings → Secrets**, crie `PHRASE_API_URL`
    (e `PHRASE_API_TOKEN`). Veja `backend/README.md`. Sem isso, o app usa só as
    regras locais, e funciona offline do mesmo jeito.
+   **Atenção:** em repositório público os IPAs do Actions são baixáveis por
+   qualquer pessoa logada no GitHub, e o token vai embutido no IPA. Para usar a IA,
+   gere o IPA num fork privado seu (veja `SECURITY.md`).
 
 ## 2. Instalar com o SideStore
 1. Siga o guia oficial em https://sidestore.io para instalar o SideStore

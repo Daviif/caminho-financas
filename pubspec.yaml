@@ -1,5 +1,5 @@
 name: caminho_financas
-description: "A new Flutter project."
+description: Controle de gastos pessoal em Flutter, com dados só no aparelho.
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev

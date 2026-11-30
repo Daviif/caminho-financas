@@ -1,17 +1,67 @@
 # Caminho Finanças
 
-App de controle de gastos em Flutter (iPhone/Android), SQLite local via Drift.
+Controle de gastos pessoal para iPhone e Android, feito em **Flutter**. Seus
+dados ficam **só no aparelho** (SQLite local): sem conta, sem nuvem, sem
+rastreamento.
 
-- `lib/domain`: regras puras (saldo, fatura, variação, parser de frase). Valores em centavos.
-- `lib/data`: Drift (SQLite), repositório e seed de exemplo.
-- `lib/features`: telas Início, Lançar e Gastos.
-- `backend/`: função da frase por IA (opcional).
-- `ios/CaminhoWidget` + `tools/add_widget_target.rb`: widget (experimental).
-- `IOS.md`: como instalar no iPhone sem App Store e configurar o Toque nas Costas.
+> Projeto de código aberto, em desenvolvimento inicial (MVP). Contribuições são
+> bem-vindas: veja [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## O que faz
+- **Início:** saldo em conta, pendências, cartões com fatura estimada, calendário
+  de gastos (mapa de calor por dia) e últimos lançamentos.
+- **Lançar:** saída ou entrada, teclado numérico próprio, categoria, pagamento
+  (conta ou cartão), data e **lançamento por frase** ("20 café no nubank",
+  "600 notebook em 3x no itaú").
+- **Gastos:** navegação por mês, total e variação contra o mês anterior, gráfico
+  por categoria e lista com as compras de cada uma.
+- **Seus cartões:** você cadastra os seus, com dia de **fechamento** e de
+  **vencimento**. A fatura é calculada por ciclo.
+- **Compras parceladas** no crédito, de 2x a 24x, uma parcela por fatura.
+- **Frase por IA (opcional):** um backend próprio chama a Claude API; sem ele, o
+  app usa regras locais e funciona offline do mesmo jeito.
+
+## Regras de negócio
+- Valores sempre em **centavos (inteiros)**.
+- Saldo = saldo inicial + entradas − saídas pagas na conta. Compra no cartão **não**
+  abate o saldo.
+- Fatura = saídas no cartão do dia seguinte ao fechamento até o dia do fechamento.
+- Parcelas: os centavos que sobram da divisão vão para a primeira parcela.
+
+## Estrutura
+```
+lib/domain     regras puras (saldo, fatura, parcelas, parser de frase), sem Flutter
+lib/data       SQLite com Drift, repositório, migrações e dados de exemplo
+lib/features   telas: Início, Lançar, Gastos, cartões
+lib/core       tema, formatação de moeda e datas, widgets comuns
+backend/       função da frase por IA (Cloudflare Worker, TypeScript)
+ios/CaminhoWidget + tools/   widget de tela inicial (experimental)
+```
+
+## Rodando
 ```bash
 flutter pub get
 dart run build_runner build   # gera lib/data/db.g.dart
 flutter test
 flutter run
 ```
+Frase por IA: `flutter run --dart-define=PHRASE_API_URL=https://seu-backend`
+(veja [backend/README.md](backend/README.md)).
+
+## Instalar no iPhone sem App Store
+Veja [IOS.md](IOS.md): o GitHub Actions gera um IPA sem assinatura e o
+SideStore/AltStore assina no seu aparelho com o seu Apple ID.
+
+## Privacidade e segurança
+- Nenhum dado financeiro sai do aparelho. A única chamada de rede é a frase por
+  IA, **desligada por padrão**; quando ligada, só o texto da frase e os nomes dos
+  seus cartões são enviados ao seu backend.
+- Relatar vulnerabilidades: [SECURITY.md](SECURITY.md).
+
+## Créditos
+Fontes [Bricolage Grotesque](https://fonts.google.com/specimen/Bricolage+Grotesque)
+e [DM Sans](https://fonts.google.com/specimen/DM+Sans), ambas sob a SIL Open Font
+License. Nome, visual e ícones são originais deste projeto.
+
+## Licença
+[MIT](LICENSE).
