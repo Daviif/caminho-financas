@@ -26,7 +26,8 @@ rastreamento.
 - Valores sempre em **centavos (inteiros)**.
 - Saldo = saldo inicial + entradas − saídas pagas na conta. Compra no cartão **não**
   abate o saldo.
-- Fatura = saídas no cartão do dia seguinte ao fechamento até o dia do fechamento.
+- Fatura = saídas no cartão do dia do fechamento anterior até a véspera do fechamento.
+  **A compra feita NO dia do fechamento já vai para a fatura seguinte** (o "melhor dia de compra").
   O fechamento vai de 1 a 31 (em mês curto vale o último dia) e o vencimento também.
 - **Compra no cartão pesa no mês do vencimento da fatura em que cai.** Ex.: com
   vencimento dia 7, uma compra de 25/07 (antes do fechamento) vence em 07/08, então a

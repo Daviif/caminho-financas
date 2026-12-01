@@ -131,33 +131,83 @@ void main() {
     });
   });
 
+  group('melhor dia de compra: no dia do fechamento já vale a fatura seguinte', () {
+    // Caso: fecha dia 30, vence dia 7. Compra de 30/10, em 1x no crédito.
+    const c = CardAccount(id: 'k', name: 'Cartão', closingDay: 30, dueDay: 7);
+    Tx buy(String date, {int id = 1}) => purchase('k', date, 2500, 1, firstId: id).single;
+
+    test('29/10 (véspera) entra na fatura que vence em 07/11', () {
+      final l = ledger(c, [buy('2026-10-29')]);
+      expect(l.effectiveDate(l.tx.single), '2026-11-07');
+    });
+    test('30/10 (dia do fechamento) joga para a fatura que vence em 07/12', () {
+      final l = ledger(c, [buy('2026-10-30')]);
+      expect(l.effectiveDate(l.tx.single), '2026-12-07');
+      expect(l.monthTx('2026-11'), isEmpty);
+      expect(l.monthTx('2026-12').length, 1);
+    });
+    test('31/10 (depois) também vai para 07/12', () {
+      final l = ledger(c, [buy('2026-10-31')]);
+      expect(l.effectiveDate(l.tx.single), '2026-12-07');
+    });
+    test('a fatura de novembro só tem as compras até 29/10, e a de dezembro tem a de 30/10', () {
+      final l = ledger(c, [buy('2026-10-29'), buy('2026-10-30', id: 2)]);
+      final nov = Ledger.cycleOf(c, DateTime(2026, 10, 10));
+      expect((nov.closing, nov.due), ('2026-10-30', '2026-11-07'));
+      expect(l.invoiceOf(c, nov), 2500);
+      final dez = Ledger.cycleOf(c, DateTime(2026, 10, 30));
+      expect((dez.closing, dez.due), ('2026-11-30', '2026-12-07'));
+      expect(l.invoiceOf(c, dez), 2500);
+    });
+    test('parcelado em 3x no dia do fechamento: 1ª parcela em 07/12, depois 07/01 e 07/02', () {
+      final tx = purchase('k', '2026-10-30', 7500, 3);
+      final l = ledger(c, tx);
+      expect(tx.map(l.effectiveDate), ['2026-12-07', '2027-01-07', '2027-02-07']);
+    });
+    test('débito no mesmo dia continua no mês da compra', () {
+      final deb = Tx(id: 9, date: '2026-10-30', type: TxType.expense, amountCents: 2500,
+          desc: 'Compra de teste', cat: 'Outros', pay: payAccount);
+      final l = ledger(c, [deb]);
+      expect(l.effectiveDate(deb), '2026-10-30');
+      expect(l.monthTx('2026-10').length, 1);
+    });
+  });
+
   group('fechamento até o dia 31 (mês curto vale o último dia)', () {
     const c = CardAccount(id: 'k', name: 'K', closingDay: 31, dueDay: 7);
-    test('fevereiro fecha dia 28 e a fatura seguinte começa em 1º de março', () {
+    test('fevereiro fecha dia 28; a fatura de março abre nesse dia e fecha em 31/03', () {
       final feb = Ledger.cycleOf(c, DateTime(2026, 2, 10));
-      expect((feb.start, feb.end, feb.due), ('2026-02-01', '2026-02-28', '2026-03-07'));
+      expect((feb.start, feb.end, feb.closing, feb.due),
+          ('2026-01-31', '2026-02-27', '2026-02-28', '2026-03-07'));
       final mar = Ledger.cycleOf(c, DateTime(2026, 3, 1));
-      expect((mar.start, mar.end, mar.due), ('2026-03-01', '2026-03-31', '2026-04-07'));
+      expect((mar.start, mar.end, mar.closing, mar.due),
+          ('2026-02-28', '2026-03-30', '2026-03-31', '2026-04-07'));
     });
-    test('dia 28 de fevereiro ainda é a fatura que fecha', () {
-      expect(Ledger.cycleOf(c, DateTime(2026, 2, 28)).end, '2026-02-28');
+    test('dia 28 de fevereiro (fechamento) já abre a fatura que fecha em 31/03', () {
+      expect(Ledger.cycleOf(c, DateTime(2026, 2, 28)).closing, '2026-03-31');
     });
     test('ano bissexto', () {
-      expect(Ledger.cycleOf(c, DateTime(2028, 2, 10)).end, '2028-02-29');
+      expect(Ledger.cycleOf(c, DateTime(2028, 2, 10)).closing, '2028-02-29');
     });
     test('mês de 30 dias', () {
       final apr = Ledger.cycleOf(c, DateTime(2026, 4, 15));
-      expect((apr.start, apr.end), ('2026-04-01', '2026-04-30'));
+      expect((apr.start, apr.end, apr.closing), ('2026-03-31', '2026-04-29', '2026-04-30'));
     });
     test('fecha dia 30 em fevereiro vira dia 28', () {
       const k = CardAccount(id: 'k', name: 'K', closingDay: 30, dueDay: 10);
       final feb = Ledger.cycleOf(k, DateTime(2026, 2, 20));
-      expect((feb.start, feb.end), ('2026-01-31', '2026-02-28'));
+      expect((feb.start, feb.end, feb.closing), ('2026-01-30', '2026-02-27', '2026-02-28'));
+    });
+    test('fecha dia 1: a fatura vai do dia 1 ao último dia do mês anterior', () {
+      const k = CardAccount(id: 'k', name: 'K', closingDay: 1, dueDay: 7);
+      final cy = Ledger.cycleOf(k, DateTime(2026, 11, 15)); // fecha 01/12
+      expect((cy.start, cy.end, cy.closing, cy.due),
+          ('2026-11-01', '2026-11-30', '2026-12-01', '2026-12-07'));
     });
     test('as faturas cobrem todos os dias, sem buraco nem sobreposição', () {
       var d = DateTime(2026, 1, 1);
       String? prevEnd;
-      for (var i = 0; i < 400; i++, d = d.add(const Duration(days: 1))) {
+      for (var i = 0; i < 800; i++, d = d.add(const Duration(days: 1))) {
         final cy = Ledger.cycleOf(c, d);
         final s = '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
         expect(s.compareTo(cy.start) >= 0 && s.compareTo(cy.end) <= 0, isTrue, reason: '$s fora de $cy');

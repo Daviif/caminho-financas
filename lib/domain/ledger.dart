@@ -4,10 +4,16 @@ import 'models.dart';
 
 /// Intervalo (inclusive) de uma fatura e a data de vencimento, se conhecida.
 class InvoiceCycle {
-  const InvoiceCycle(this.start, this.end, this.due);
-  final String start; // YYYY-MM-DD
-  final String end; // dia do fechamento
-  final String? due; // YYYY-MM-DD
+  const InvoiceCycle(this.start, this.end, this.due, {this.closing});
+
+  /// Primeiro e último dia das compras que entram nesta fatura (YYYY-MM-DD).
+  /// A fatura abre NO dia do fechamento anterior e vai até o dia antes do
+  /// fechamento desta: a compra feita no próprio dia do fechamento já cai na
+  /// fatura seguinte (o "melhor dia de compra" dos bancos).
+  final String start;
+  final String end;
+  final String? due; // vencimento
+  final String? closing; // data de fechamento desta fatura; nulo sem fechamento
 
   /// Quanto do ciclo já passou (0 a 1), contando o dia de [now].
   double progress(DateTime now) {
@@ -20,7 +26,7 @@ class InvoiceCycle {
   }
 
   @override
-  String toString() => 'InvoiceCycle($start..$end, vence $due)';
+  String toString() => 'InvoiceCycle($start..$end, fecha $closing, vence $due)';
 }
 
 class CategoryTotal {
@@ -98,36 +104,38 @@ class Ledger {
   }
 
   /// Ciclo de fatura que contém [ref] (ou o k-ésimo seguinte, com [offset]).
-  /// O dia do fechamento ainda pertence à fatura que fecha; a próxima começa
-  /// no dia seguinte. Sem fechamento informado, usa o mês de [ref].
+  /// A compra feita no dia do fechamento já vai para a fatura seguinte; a fatura
+  /// abre no dia do fechamento anterior. Fechamento 31 em mês curto vale o
+  /// último dia do mês. Sem fechamento informado, usa o mês de [ref].
   static InvoiceCycle cycleOf(CardAccount c, DateTime ref, {int offset = 0}) {
     final cd = c.closingDay;
     var ym = ymd(ref).substring(0, 7);
+    String two(int n) => n.toString().padLeft(2, '0');
     if (cd == null) {
       final m = addMonths(ym, offset);
-      return InvoiceCycle('$m-01', '$m-${daysIn(m).toString().padLeft(2, '0')}', null);
+      return InvoiceCycle('$m-01', '$m-${two(daysIn(m))}', null);
     }
-    String two(int n) => n.toString().padLeft(2, '0');
     // Dia de fechamento no mês [m]: dia 31 em fevereiro vale o último dia dele.
     int closeDay(String m) => cd > daysIn(m) ? daysIn(m) : cd;
 
-    if (ref.day > closeDay(ym)) ym = addMonths(ym, 1); // mês em que esta fatura fecha
-    final endYm = addMonths(ym, offset);
-    final prevYm = addMonths(endYm, -1);
-    final endDay = closeDay(endYm);
+    if (ref.day >= closeDay(ym)) ym = addMonths(ym, 1); // fecha no mês seguinte
+    final closeYm = addMonths(ym, offset);
+    final prevYm = addMonths(closeYm, -1);
+    final closeDayNum = closeDay(closeYm);
 
-    // A fatura começa no dia seguinte ao fechamento do mês anterior.
-    final p = prevYm.split('-').map(int.parse).toList();
-    final start = ymd(DateTime(p[0], p[1], closeDay(prevYm) + 1));
+    final cp = closeYm.split('-').map(int.parse).toList();
+    final closeDate = DateTime(cp[0], cp[1], closeDayNum);
+    final lastDay = DateTime(cp[0], cp[1], closeDayNum - 1); // véspera do fechamento
+    final start = '$prevYm-${two(closeDay(prevYm))}';
 
     String? due;
     final dd = c.dueDay;
     if (dd != null) {
       // Vence no mesmo mês do fechamento se o dia for depois dele; senão no seguinte.
-      final dueYm = dd > endDay ? endYm : addMonths(endYm, 1);
+      final dueYm = dd > closeDayNum ? closeYm : addMonths(closeYm, 1);
       due = '$dueYm-${two(dd > daysIn(dueYm) ? daysIn(dueYm) : dd)}';
     }
-    return InvoiceCycle(start, '$endYm-${two(endDay)}', due);
+    return InvoiceCycle(start, ymd(lastDay), due, closing: ymd(closeDate));
   }
 
   /// Primeiro dia (inclusive) do ciclo atual da fatura.

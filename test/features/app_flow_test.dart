@@ -514,6 +514,31 @@ void main() {
     expect(l.balance(), balanceBefore);
   });
 
+  testWidgets('Compra de 1x no crédito feita no dia do fechamento: a tela diz que vence na fatura seguinte', (t) async {
+    // Caso: fecha dia 30, vence dia 7; compra em 30/10 no dia do fechamento.
+    late int id;
+    await pumpApp(t, seed: false, before: () async {
+      final c = await repo.addCard(name: 'Cartão', closingDay: 30, dueDay: 7);
+      await repo.addPurchase(date: '2026-10-30', type: TxType.expense, amountCents: 2500,
+          desc: 'Compra de teste', cat: 'Outros', pay: c);
+      await repo.addPurchase(date: '2026-10-29', type: TxType.expense, amountCents: 1000,
+          desc: 'Véspera', cat: 'Outros', pay: c);
+      id = (await repo.loadLedger()).tx.firstWhere((x) => x.desc == 'Compra de teste').id;
+    });
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    expect(l.effectiveDate(l.tx.firstWhere((x) => x.desc == 'Compra de teste')), '2026-12-07');
+    expect(l.effectiveDate(l.tx.firstWhere((x) => x.desc == 'Véspera')), '2026-11-07');
+
+    await tapVisible(t, find.byKey(Key('tx_$id')).first);
+    await t.pumpAndSettle();
+    expect(find.text('Fatura vence em'), findsOneWidget);
+    expect(find.textContaining('7 de dezembro'), findsOneWidget);
+    await t.tap(find.byKey(const Key('txEdit')));
+    await t.pumpAndSettle();
+    expect(t.widget<Text>(find.byKey(const Key('instWhere'))).data,
+        'Crédito: entra na fatura que vence em 7 dez');
+  });
+
   testWidgets('Parcelas: todas as opções de 1x a 12x, mais 15x, 18x e 24x', (t) async {
     late String cardId;
     await pumpApp(t, location: '/add', seed: false, before: () async {

@@ -25,26 +25,30 @@ void main() {
   group('fatura', () {
     const card = CardAccount(id: 'c1', name: 'Azul', closingDay: 12);
     final l = Ledger(openBalanceCents: 0, cards: const [card], tx: [
-      t(1, '2026-02-12', TxType.expense, 1000, 'Lazer', 'c1'), // dia do fechamento: fatura anterior
-      t(2, '2026-02-13', TxType.expense, 2000, 'Lazer', 'c1'), // dia seguinte: entra
+      t(1, '2026-02-11', TxType.expense, 1000, 'Lazer', 'c1'), // véspera do fechamento: fatura anterior
+      t(2, '2026-02-12', TxType.expense, 2000, 'Lazer', 'c1'), // dia do fechamento: já é da fatura seguinte
       t(3, '2026-03-05', TxType.expense, 3000, 'Lazer', 'c1'),
       t(4, '2026-03-05', TxType.expense, 9999, 'Lazer'), // conta: ignora
       t(5, '2026-03-05', TxType.income, 7777, 'Extra', 'c1'), // entrada: ignora
     ]);
 
-    test('hoje antes/no fechamento: ciclo começa no mês anterior (dia seguinte)', () {
-      expect(Ledger.cycleStart(12, DateTime(2026, 3, 10)), '2026-02-13');
-      expect(Ledger.cycleStart(12, DateTime(2026, 3, 12)), '2026-02-13');
-      expect(l.invoice(card, DateTime(2026, 3, 10)), 5000);
+    test('antes do fechamento: a fatura abriu no fechamento anterior (inclusive)', () {
+      expect(Ledger.cycleStart(12, DateTime(2026, 3, 10)), '2026-02-12');
+      expect(l.invoice(card, DateTime(2026, 3, 10)), 5000); // 02-12 e 03-05; a véspera (02-11) ficou na anterior
     });
 
-    test('hoje depois do fechamento: ciclo começa neste mês', () {
-      expect(Ledger.cycleStart(12, DateTime(2026, 3, 13)), '2026-03-13');
+    test('no dia do fechamento já vale a fatura seguinte', () {
+      expect(Ledger.cycleStart(12, DateTime(2026, 3, 12)), '2026-03-12');
+      expect(l.invoice(card, DateTime(2026, 3, 12)), 0); // a compra de 03-05 é da que acabou de fechar
+    });
+
+    test('depois do fechamento: ciclo começa no dia do fechamento', () {
+      expect(Ledger.cycleStart(12, DateTime(2026, 3, 13)), '2026-03-12');
       expect(l.invoice(card, DateTime(2026, 3, 13)), 0);
     });
 
     test('virada de ano', () {
-      expect(Ledger.cycleStart(20, DateTime(2026, 1, 5)), '2025-12-21');
+      expect(Ledger.cycleStart(20, DateTime(2026, 1, 5)), '2025-12-20');
     });
 
     test('sem fechamento usa o mês corrente', () {

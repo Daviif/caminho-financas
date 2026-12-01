@@ -83,7 +83,7 @@ class _CardDetail extends ConsumerWidget {
     final cy = Ledger.cycleOf(card, now, offset: k);
     final title = k == 0 ? 'Fatura atual' : k == 1 ? 'Próxima fatura' : 'Seguinte';
     final sub = cy.due != null
-        ? 'Fecha ${dayMonthShort(cy.end)} · vence ${dayMonthShort(cy.due!)}'
+        ? 'Fecha ${dayMonthShort(cy.closing ?? cy.end)} · vence ${dayMonthShort(cy.due!)}'
         : 'Até ${dayMonthShort(cy.end)}';
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 12),
