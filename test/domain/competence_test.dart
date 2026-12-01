@@ -1,0 +1,144 @@
+import 'package:caminho_financas/domain/installments.dart';
+import 'package:caminho_financas/domain/ledger.dart';
+import 'package:caminho_financas/domain/models.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// Compra no cartão: a 1ª parcela cai na data da compra, as outras mês a mês.
+List<Tx> purchase(String card, String date, int cents, int n, {int firstId = 1}) {
+  final parts = splitInstallments(cents, n);
+  return [
+    for (var i = 0; i < n; i++)
+      Tx(id: firstId + i, date: installmentDate(date, i), type: TxType.expense,
+          amountCents: parts[i], desc: 'Notebook', cat: 'Compras online', pay: card,
+          installmentNo: i + 1, installmentTotal: n, groupId: n > 1 ? 'g$firstId' : null),
+  ];
+}
+
+Ledger ledger(CardAccount c, List<Tx> tx) =>
+    Ledger(openBalanceCents: 0, cards: [c], tx: tx);
+
+void main() {
+  group('compra de 25/07 em 5x: a 1ª parcela é a fatura que vence em 07/08', () {
+    // Três jeitos de um cartão ter vencimento dia 7 e a compra de 25/07 cair em 07/08.
+    final cards = {
+      'fecha dia 31, vence dia 7': const CardAccount(id: 'k', name: 'K', closingDay: 31, dueDay: 7),
+      'fecha dia 28, vence dia 7': const CardAccount(id: 'k', name: 'K', closingDay: 28, dueDay: 7),
+      'fecha dia 1, vence dia 7': const CardAccount(id: 'k', name: 'K', closingDay: 1, dueDay: 7),
+    };
+    for (final e in cards.entries) {
+      test(e.key, () {
+        final tx = purchase('k', '2026-07-25', 50000, 5);
+        final l = ledger(e.value, tx);
+        expect(tx.map(l.effectiveDate),
+            ['2026-08-07', '2026-09-07', '2026-10-07', '2026-11-07', '2026-12-07']);
+        // julho não tem nada; agosto tem a parcela 1
+        expect(l.monthTx('2026-07'), isEmpty);
+        expect(l.monthTx('2026-08').single.installmentNo, 1);
+        expect(l.summary('2026-07').totalCents, 0);
+        expect(l.summary('2026-08').totalCents, 10000);
+        expect(l.summary('2026-12').totalCents, 10000);
+        // o calendário também pesa no vencimento
+        expect(l.dailySpend('2026-08'), {'2026-08-07': 10000});
+        expect(l.txOn('2026-08-07').single.installmentNo, 1);
+        expect(l.txOn('2026-07-25'), isEmpty);
+      });
+    }
+  });
+
+  test('compra depois do fechamento vai para a fatura seguinte', () {
+    const c = CardAccount(id: 'k', name: 'K', closingDay: 28, dueDay: 7);
+    final l = ledger(c, purchase('k', '2026-07-29', 1000, 1));
+    expect(l.effectiveDate(l.tx.single), '2026-09-07'); // fecha 28/08, vence 07/09
+  });
+
+  test('vencimento no mesmo mês do fechamento (fecha 12, vence 20)', () {
+    const c = CardAccount(id: 'k', name: 'K', closingDay: 12, dueDay: 20);
+    final l = ledger(c, [...purchase('k', '2026-03-05', 1000, 1), ...purchase('k', '2026-03-13', 1000, 1, firstId: 9)]);
+    expect(l.effectiveDate(l.tx[0]), '2026-03-20');
+    expect(l.effectiveDate(l.tx[1]), '2026-04-20');
+  });
+
+  test('conta e entrada valem na própria data', () {
+    const c = CardAccount(id: 'k', name: 'K', closingDay: 31, dueDay: 7);
+    final acc = Tx(id: 1, date: '2026-07-25', type: TxType.expense, amountCents: 100,
+        desc: 'a', cat: 'Outros', pay: payAccount);
+    final inc = Tx(id: 2, date: '2026-07-25', type: TxType.income, amountCents: 100,
+        desc: 'b', cat: 'Extra', pay: payAccount);
+    final l = ledger(c, [acc, inc]);
+    expect(l.effectiveDate(acc), '2026-07-25');
+    expect(l.effectiveDate(inc), '2026-07-25');
+    expect(l.monthTx('2026-07').length, 2);
+  });
+
+  test('cartão sem fechamento ou vencimento usa a data da compra', () {
+    for (final c in const [
+      CardAccount(id: 'k', name: 'K'),
+      CardAccount(id: 'k', name: 'K', closingDay: 31),
+      CardAccount(id: 'k', name: 'K', dueDay: 7),
+    ]) {
+      final l = ledger(c, purchase('k', '2026-07-25', 1000, 1));
+      expect(l.effectiveDate(l.tx.single), '2026-07-25');
+    }
+  });
+
+  test('compra no cartão não mexe no saldo, em nenhum mês', () {
+    const c = CardAccount(id: 'k', name: 'K', closingDay: 31, dueDay: 7);
+    final l = Ledger(openBalanceCents: 5000, cards: const [c], tx: purchase('k', '2026-07-25', 9000, 3));
+    expect(l.balance(), 5000);
+  });
+
+  group('rótulo da data', () {
+    const c = CardAccount(id: 'k', name: 'K', closingDay: 31, dueDay: 7);
+    final tx = purchase('k', '2026-07-25', 50000, 5);
+    final l = ledger(c, tx);
+    final now = DateTime(2026, 7, 30);
+    test('1ª parcela e à vista mostram a data da compra', () {
+      expect(l.dateLabel(tx[0], now), '25 jul');
+    });
+    test('parcelas seguintes mostram o vencimento', () {
+      expect(l.dateLabel(tx[1], now), 'vence 7 set');
+      expect(l.dateLabel(tx[4], now), 'vence 7 dez');
+    });
+  });
+
+  group('fechamento até o dia 31 (mês curto vale o último dia)', () {
+    const c = CardAccount(id: 'k', name: 'K', closingDay: 31, dueDay: 7);
+    test('fevereiro fecha dia 28 e a fatura seguinte começa em 1º de março', () {
+      final feb = Ledger.cycleOf(c, DateTime(2026, 2, 10));
+      expect((feb.start, feb.end, feb.due), ('2026-02-01', '2026-02-28', '2026-03-07'));
+      final mar = Ledger.cycleOf(c, DateTime(2026, 3, 1));
+      expect((mar.start, mar.end, mar.due), ('2026-03-01', '2026-03-31', '2026-04-07'));
+    });
+    test('dia 28 de fevereiro ainda é a fatura que fecha', () {
+      expect(Ledger.cycleOf(c, DateTime(2026, 2, 28)).end, '2026-02-28');
+    });
+    test('ano bissexto', () {
+      expect(Ledger.cycleOf(c, DateTime(2028, 2, 10)).end, '2028-02-29');
+    });
+    test('mês de 30 dias', () {
+      final apr = Ledger.cycleOf(c, DateTime(2026, 4, 15));
+      expect((apr.start, apr.end), ('2026-04-01', '2026-04-30'));
+    });
+    test('fecha dia 30 em fevereiro vira dia 28', () {
+      const k = CardAccount(id: 'k', name: 'K', closingDay: 30, dueDay: 10);
+      final feb = Ledger.cycleOf(k, DateTime(2026, 2, 20));
+      expect((feb.start, feb.end), ('2026-01-31', '2026-02-28'));
+    });
+    test('as faturas cobrem todos os dias, sem buraco nem sobreposição', () {
+      var d = DateTime(2026, 1, 1);
+      String? prevEnd;
+      for (var i = 0; i < 400; i++, d = d.add(const Duration(days: 1))) {
+        final cy = Ledger.cycleOf(c, d);
+        final s = '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+        expect(s.compareTo(cy.start) >= 0 && s.compareTo(cy.end) <= 0, isTrue, reason: '$s fora de $cy');
+        if (prevEnd != null && cy.end != prevEnd) {
+          // ao trocar de fatura, a nova começa no dia seguinte ao fim da anterior
+          final pe = DateTime.parse(prevEnd).add(const Duration(days: 1));
+          final ps = '${pe.year}-${pe.month.toString().padLeft(2, '0')}-${pe.day.toString().padLeft(2, '0')}';
+          expect(cy.start, ps, reason: 'buraco em $s');
+        }
+        prevEnd = cy.end;
+      }
+    });
+  });
+}

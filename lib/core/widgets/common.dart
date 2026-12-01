@@ -47,10 +47,14 @@ class Dot extends StatelessWidget {
 }
 
 class TxRowView extends StatelessWidget {
-  const TxRowView({super.key, required this.tx, required this.cards, this.first = false});
+  const TxRowView(
+      {super.key, required this.tx, required this.cards, this.first = false, this.dateText});
   final Tx tx;
   final List<CardAccount> cards;
   final bool first;
+
+  /// Texto da data à direita; sem ele, mostra a data do lançamento.
+  final String? dateText;
 
   @override
   Widget build(BuildContext context) {
@@ -84,7 +88,8 @@ class TxRowView extends StatelessWidget {
                 style: body(15, w: FontWeight.w700,
                     color: income ? AppColors.inn : AppColors.text)),
             const SizedBox(height: 1),
-            Text(friendlyDate(tx.date, DateTime.now()), style: body(12, color: AppColors.muted)),
+            Text(dateText ?? friendlyDate(tx.date, DateTime.now()),
+                style: body(12, color: AppColors.muted)),
           ]),
         ]),
       ),
@@ -94,10 +99,14 @@ class TxRowView extends StatelessWidget {
 
 /// Lista de transações com a primeira sem divisória.
 class TxList extends StatelessWidget {
-  const TxList({super.key, required this.txs, required this.cards, this.empty});
+  const TxList(
+      {super.key, required this.txs, required this.cards, this.empty, this.dateLabel});
   final List<Tx> txs;
   final List<CardAccount> cards;
   final String? empty;
+
+  /// Texto da data de cada linha (por exemplo, o vencimento da parcela).
+  final String Function(Tx)? dateLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -108,7 +117,8 @@ class TxList extends StatelessWidget {
     }
     return Column(children: [
       for (var i = 0; i < txs.length; i++)
-        TxRowView(tx: txs[i], cards: cards, first: i == 0),
+        TxRowView(
+            tx: txs[i], cards: cards, first: i == 0, dateText: dateLabel?.call(txs[i])),
     ]);
   }
 }

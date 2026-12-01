@@ -38,13 +38,13 @@ void main() {
           (id, 'Meu Banco', 25, 5, cardColors[2]));
     });
 
-    test('valida nome, fechamento 1..28 e vencimento 1..31', () async {
+    test('valida nome, fechamento 1..31 e vencimento 1..31', () async {
       expect(() => repo.addCard(name: '', closingDay: 10, dueDay: 20), throwsArgumentError);
-      expect(() => repo.addCard(name: 'X', closingDay: 29, dueDay: 20), throwsArgumentError);
+      expect(() => repo.addCard(name: 'X', closingDay: 32, dueDay: 20), throwsArgumentError);
       expect(() => repo.addCard(name: 'X', closingDay: 0, dueDay: 20), throwsArgumentError);
       expect(() => repo.addCard(name: 'X', closingDay: 10, dueDay: 32), throwsArgumentError);
       expect(() => repo.addCard(name: 'X', closingDay: 10, dueDay: 0), throwsArgumentError);
-      await repo.addCard(name: 'X', closingDay: 28, dueDay: 31); // limites valem
+      await repo.addCard(name: 'X', closingDay: 31, dueDay: 31); // limites valem
     });
 
     test('nome repetido (sem ligar para maiúsculas) é recusado', () async {

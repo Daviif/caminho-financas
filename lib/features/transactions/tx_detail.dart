@@ -52,7 +52,12 @@ class _TxDetail extends ConsumerWidget {
           const SizedBox(height: 12),
           _line('Categoria', tx.cat),
           _line(income ? 'Recebido em' : 'Pago com', card?.name ?? 'Conta'),
-          _line('Data', dayLabel(tx.date)),
+          if (card != null && tx.isExpense && !card.isIncomplete) ...[
+            _line(tx.isInstallment ? 'Compra em' : 'Data',
+                dayLabel(purchase.complete ? purchase.date : tx.date)),
+            _line('Fatura vence em', dayLabel(l.effectiveDate(tx))),
+          ] else
+            _line('Data', dayLabel(tx.date)),
           if (tx.isInstallment)
             _line('Parcela', '${tx.installmentNo} de ${tx.installmentTotal}'
                 '${purchase.complete ? ' · compra de ${brl(purchase.totalCents)}' : ''}'),

@@ -124,7 +124,7 @@ class _CardFormState extends ConsumerState<_CardForm> {
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 maxLength: 2,
                 style: body(16),
-                decoration: _dec('Fecha dia', hint: '1 a 28'),
+                decoration: _dec('Fecha dia', hint: '1 a 31'),
               ),
             ),
             const SizedBox(width: 12),

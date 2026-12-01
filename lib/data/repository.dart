@@ -171,8 +171,8 @@ class LedgerRepository {
     if (others.any((c) => c.name.trim().toLowerCase() == n.toLowerCase())) {
       return 'Já existe um cartão com esse nome.';
     }
-    if (closing == null || closing < 1 || closing > 28) {
-      return 'O fechamento deve ser um dia de 1 a 28.';
+    if (closing == null || closing < 1 || closing > 31) {
+      return 'O fechamento deve ser um dia de 1 a 31.';
     }
     if (due == null || due < 1 || due > 31) return 'O vencimento deve ser um dia de 1 a 31.';
     return null;

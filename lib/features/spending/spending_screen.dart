@@ -235,7 +235,10 @@ class _SpendingScreenState extends ConsumerState<SpendingScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
               decoration: BoxDecoration(
                   color: AppColors.surface2, borderRadius: BorderRadius.circular(14)),
-              child: TxList(txs: detail, cards: l.cards),
+              child: TxList(
+                  txs: detail,
+                  cards: l.cards,
+                  dateLabel: (t) => l.dateLabel(t, DateTime.now())),
             ),
           ),
       ]),

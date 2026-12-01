@@ -40,7 +40,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final tout = Ledger.sum(mt.where((t) => t.isExpense));
     final pend = l.cards.where((c) => c.isIncomplete).toList();
     final now = DateTime.now();
-    final dayTx = l.tx.where((t) => t.date == _selDay).toList();
+    final dayTx = l.txOn(_selDay);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
@@ -416,7 +416,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             Text(brl(daySpend), style: body(13, color: AppColors.muted)),
           ]),
           const SizedBox(height: 8),
-          TxList(txs: dayTx, cards: l.cards, empty: 'Nenhum lançamento neste dia.'),
+          TxList(
+              txs: dayTx,
+              cards: l.cards,
+              empty: 'Nenhum lançamento neste dia.',
+              dateLabel: (t) => l.dateLabel(t, DateTime.now())),
         ]),
       ),
     ]);

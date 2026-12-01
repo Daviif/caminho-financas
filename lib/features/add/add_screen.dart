@@ -131,7 +131,7 @@ class _AddScreenState extends ConsumerState<AddScreen> {
     context.go('/');
   }
 
-  static const _instOptions = [1, 2, 3, 4, 5, 6, 8, 10, 12, 18, 24];
+  static const _instOptions = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 18, 24];
 
   List<Widget> _installmentsSection(List<CardAccount> cards) {
     final cents = centsFromTyped(_amt);
@@ -159,14 +159,17 @@ class _AddScreenState extends ConsumerState<AddScreen> {
       const SizedBox(height: 8),
       SizedBox(
         height: 40,
-        child: ListView(scrollDirection: Axis.horizontal, children: [
-          for (final n in _instOptions)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: _chip(n == 1 ? 'À vista' : '${n}x', _inst == n,
-                  () => setState(() => _inst = n), key: Key('inst_$n')),
-            ),
-        ]),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(children: [
+            for (final n in _instOptions)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: _chip('${n}x', _inst == n, () => setState(() => _inst = n),
+                    key: Key('inst_$n')),
+              ),
+          ]),
+        ),
       ),
       if (summary != null) ...[
         const SizedBox(height: 8),

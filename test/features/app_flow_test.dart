@@ -413,11 +413,11 @@ void main() {
     expect(find.text('Dê um nome ao cartão.'), findsOneWidget);
 
     await t.enterText(find.byKey(const Key('cardName')), 'Nubank');
-    await t.enterText(find.byKey(const Key('cardClosing')), '29');
+    await t.enterText(find.byKey(const Key('cardClosing')), '32');
     await t.enterText(find.byKey(const Key('cardDue')), '20');
     await t.tap(find.byKey(const Key('cardSave')));
     await t.pump();
-    expect(find.text('O fechamento deve ser um dia de 1 a 28.'), findsOneWidget);
+    expect(find.text('O fechamento deve ser um dia de 1 a 31.'), findsOneWidget);
 
     await t.enterText(find.byKey(const Key('cardClosing')), '12');
     await t.enterText(find.byKey(const Key('cardDue')), '32');
@@ -512,6 +512,45 @@ void main() {
     expect(parcels.map((p) => p.installmentTotal).toSet(), {3});
     // compra no cartão não mexe no saldo da conta
     expect(l.balance(), balanceBefore);
+  });
+
+  testWidgets('Parcelas: todas as opções de 1x a 12x, mais 15x, 18x e 24x', (t) async {
+    late String cardId;
+    await pumpApp(t, location: '/add', seed: false, before: () async {
+      cardId = await repo.addCard(name: 'Itaú', closingDay: 31, dueDay: 7);
+    });
+    for (final k in ['6', '3', '0']) {
+      await t.tap(find.byKey(Key('key_$k'))); // R\$ 630,00: divide exato em 7 e em 9
+    }
+    await tapVisible(t, find.byKey(Key('pay_$cardId')));
+    for (final n in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 18, 24]) {
+      expect(find.byKey(Key('inst_$n')), findsOneWidget, reason: '${n}x');
+    }
+    expect(find.text('1x'), findsOneWidget); // 1x, e não "À vista"
+    await tapVisible(t, find.byKey(const Key('inst_7')));
+    expect(t.widget<Text>(find.byKey(const Key('instSummary'))).data,
+        '7x de R\$ 90,00 · total R\$ 630,00');
+    await tapVisible(t, find.byKey(const Key('inst_9')));
+    expect(t.widget<Text>(find.byKey(const Key('instSummary'))).data,
+        '9x de R\$ 70,00 · total R\$ 630,00');
+  });
+
+  testWidgets('Detalhe de compra no cartão mostra a data da compra e o vencimento da fatura', (t) async {
+    late int id;
+    await pumpApp(t, seed: false, before: () async {
+      final c = await repo.addCard(name: 'Itaú', closingDay: 31, dueDay: 7);
+      await repo.addPurchase(date: todayStr(), type: TxType.expense, amountCents: 50000,
+          desc: 'Notebook', cat: 'Compras online', pay: c, installments: 5);
+      id = (await repo.loadLedger()).tx.firstWhere((x) => x.installmentNo == 1).id;
+    });
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    final due = l.effectiveDate(l.tx.firstWhere((x) => x.id == id));
+    expect(due.compareTo(todayStr()) > 0, isTrue); // cai numa fatura futura
+    await tapVisible(t, find.byKey(Key('tx_$id')).first);
+    await t.pumpAndSettle();
+    expect(find.text('Compra em'), findsOneWidget);
+    expect(find.text('Fatura vence em'), findsOneWidget);
+    expect(find.text('Parcela'), findsOneWidget);
   });
 
   testWidgets('Trocar para conta esconde as parcelas e grava à vista', (t) async {

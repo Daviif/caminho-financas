@@ -54,8 +54,33 @@ class Ledger {
   /// Servidor de IA configurado no aparelho; nulo = só regras locais.
   final AiConfig? ai;
 
+  /// Data em que o lançamento pesa no seu bolso. Compra no cartão pesa no
+  /// vencimento da fatura em que cai (ex.: compra de 25/07 → fatura que vence
+  /// 07/08, então conta em agosto); o resto vale na própria data. Cartão sem
+  /// fechamento e vencimento informados usa a data da compra.
+  String effectiveDate(Tx t) {
+    if (!t.isExpense || t.pay == payAccount) return t.date;
+    final c = cards.where((c) => c.id == t.pay).firstOrNull;
+    if (c == null || c.closingDay == null || c.dueDay == null) return t.date;
+    return cycleOf(c, parseYmd(t.date)).due ?? t.date;
+  }
+
+  /// Lançamentos do mês, pela data de competência (veja [effectiveDate]).
   List<Tx> monthTx(String ym) =>
-      tx.where((t) => ymOf(t.date) == ym).toList();
+      tx.where((t) => ymOf(effectiveDate(t)) == ym).toList();
+
+  /// Lançamentos que pesam num dia, pela data de competência.
+  List<Tx> txOn(String date) => tx.where((t) => effectiveDate(t) == date).toList();
+
+  /// Texto da data de um lançamento em listas: a data da compra, ou, nas
+  /// parcelas seguintes à primeira (cuja data é só a do mês), o vencimento.
+  String dateLabel(Tx t, DateTime now) {
+    if (t.isExpense && t.pay != payAccount && t.installmentNo > 1) {
+      final e = effectiveDate(t);
+      if (e != t.date) return 'vence ${dayMonthShort(e)}';
+    }
+    return friendlyDate(t.date, now);
+  }
 
   static int sum(Iterable<Tx> a) => a.fold(0, (s, t) => s + t.amountCents);
 
@@ -82,18 +107,27 @@ class Ledger {
       final m = addMonths(ym, offset);
       return InvoiceCycle('$m-01', '$m-${daysIn(m).toString().padLeft(2, '0')}', null);
     }
-    if (ref.day > cd) ym = addMonths(ym, 1); // mês em que esta fatura fecha
-    final endYm = addMonths(ym, offset);
-    final startYm = addMonths(endYm, -1);
     String two(int n) => n.toString().padLeft(2, '0');
+    // Dia de fechamento no mês [m]: dia 31 em fevereiro vale o último dia dele.
+    int closeDay(String m) => cd > daysIn(m) ? daysIn(m) : cd;
+
+    if (ref.day > closeDay(ym)) ym = addMonths(ym, 1); // mês em que esta fatura fecha
+    final endYm = addMonths(ym, offset);
+    final prevYm = addMonths(endYm, -1);
+    final endDay = closeDay(endYm);
+
+    // A fatura começa no dia seguinte ao fechamento do mês anterior.
+    final p = prevYm.split('-').map(int.parse).toList();
+    final start = ymd(DateTime(p[0], p[1], closeDay(prevYm) + 1));
+
     String? due;
     final dd = c.dueDay;
     if (dd != null) {
       // Vence no mesmo mês do fechamento se o dia for depois dele; senão no seguinte.
-      final dueYm = dd > cd ? endYm : addMonths(endYm, 1);
+      final dueYm = dd > endDay ? endYm : addMonths(endYm, 1);
       due = '$dueYm-${two(dd > daysIn(dueYm) ? daysIn(dueYm) : dd)}';
     }
-    return InvoiceCycle('$startYm-${two(cd + 1)}', '$endYm-${two(cd)}', due);
+    return InvoiceCycle(start, '$endYm-${two(endDay)}', due);
   }
 
   /// Primeiro dia (inclusive) do ciclo atual da fatura.
@@ -180,7 +214,8 @@ class Ledger {
   Map<String, int> dailySpend(String ym) {
     final m = <String, int>{};
     for (final t in monthTx(ym).where((t) => t.isExpense)) {
-      m[t.date] = (m[t.date] ?? 0) + t.amountCents;
+      final d = effectiveDate(t);
+      m[d] = (m[d] ?? 0) + t.amountCents;
     }
     return m;
   }
