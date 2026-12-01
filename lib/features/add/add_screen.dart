@@ -99,7 +99,7 @@ class _AddScreenState extends ConsumerState<AddScreen> {
       _date = r.date;
       _inst = r.installments;
       final payName = r.pay == payAccount
-          ? 'Conta'
+          ? accountLabel(r.type)
           : (cards.where((c) => c.id == r.pay).firstOrNull?.name ?? 'Cartão');
       _hint = 'Entendi: ${r.cat} · $payName'
           '${r.installments > 1 ? ' · ${r.installments}x' : ''} · ${friendlyDate(r.date, DateTime.now())}';
@@ -149,8 +149,8 @@ class _AddScreenState extends ConsumerState<AddScreen> {
       final due = Ledger.cycleOf(card, parseYmd(_date)).due;
       if (due != null) {
         where = _inst > 1
-            ? '1ª parcela na fatura que vence em ${dayMonthShort(due)}'
-            : 'Entra na fatura que vence em ${dayMonthShort(due)}';
+            ? 'Crédito: a 1ª parcela entra na fatura que vence em ${dayMonthShort(due)}'
+            : 'Crédito: entra na fatura que vence em ${dayMonthShort(due)}';
       }
     }
     return [
@@ -320,7 +320,7 @@ class _AddScreenState extends ConsumerState<AddScreen> {
           if (out) ...[
             const SizedBox(height: 4),
             Wrap(spacing: 8, runSpacing: 8, children: [
-              _chip('Conta', _pay == payAccount,
+              _chip(accountLabel(_type), _pay == payAccount,
                   () => setState(() {
                         _pay = payAccount;
                         _inst = 1;
@@ -338,6 +338,11 @@ class _AddScreenState extends ConsumerState<AddScreen> {
                 if (id != null && mounted) setState(() => _pay = id);
               }, key: const Key('payNewCard')),
             ]),
+            if (_pay == payAccount) ...[
+              const SizedBox(height: 8),
+              Text('Débito sai do saldo agora e conta neste mês.',
+                  key: const Key('debitInfo'), style: body(12, color: AppColors.muted)),
+            ],
             if (_pay != payAccount) ..._installmentsSection(cards),
           ],
           const SizedBox(height: 16),

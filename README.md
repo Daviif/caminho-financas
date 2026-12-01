@@ -32,6 +32,8 @@ rastreamento.
   vencimento dia 7, uma compra de 25/07 (antes do fechamento) vence em 07/08, então a
   1ª parcela conta em agosto, a 2ª em setembro, e assim por diante. Isso vale para
   Gastos, totais e calendário; a data da compra continua visível nos detalhes.
+- **Débito** (pagamento pela conta) sai do saldo na hora e conta no mês da compra.
+  **Crédito**, até em 1x, conta no mês do vencimento da fatura em que cai.
 - Parcelas: os centavos que sobram da divisão vão para a primeira parcela.
 
 ## Estrutura

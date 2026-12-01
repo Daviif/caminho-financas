@@ -45,6 +45,36 @@ void main() {
     }
   });
 
+  group('crédito em 1x cai no mês seguinte; débito entra no mês da compra', () {
+    const c = CardAccount(id: 'k', name: 'K', closingDay: 31, dueDay: 7);
+    final credit1x = purchase('k', '2026-07-25', 10000, 1).single;
+    final debit = Tx(id: 50, date: '2026-07-25', type: TxType.expense, amountCents: 10000,
+        desc: 'Mercado', cat: 'Alimentação', pay: payAccount);
+    final l = ledger(c, [credit1x, debit]);
+
+    test('crédito 1x: agosto, não julho', () {
+      expect(l.effectiveDate(credit1x), '2026-08-07');
+      expect(l.monthTx('2026-07').where((t) => t.id == credit1x.id), isEmpty);
+      expect(l.monthTx('2026-08').where((t) => t.id == credit1x.id).length, 1);
+    });
+    test('débito: julho, na própria data', () {
+      expect(l.effectiveDate(debit), '2026-07-25');
+      expect(l.monthTx('2026-07').where((t) => t.id == debit.id).length, 1);
+      expect(l.monthTx('2026-08').where((t) => t.id == debit.id), isEmpty);
+    });
+    test('cada mês soma só o que pesa nele', () {
+      expect(l.summary('2026-07').totalCents, 10000); // só o débito
+      expect(l.summary('2026-08').totalCents, 10000); // só o crédito
+    });
+    test('só o débito mexe no saldo', () {
+      expect(l.balance(), -10000);
+    });
+    test('rótulos: saída pela conta é Débito; entrada é Conta', () {
+      expect(accountLabel(TxType.expense), 'Débito');
+      expect(accountLabel(TxType.income), 'Conta');
+    });
+  });
+
   test('compra depois do fechamento vai para a fatura seguinte', () {
     const c = CardAccount(id: 'k', name: 'K', closingDay: 28, dueDay: 7);
     final l = ledger(c, purchase('k', '2026-07-29', 1000, 1));

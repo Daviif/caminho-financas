@@ -10,6 +10,10 @@ enum TxType {
 /// Identificador de "pagamento na conta".
 const payAccount = 'acc';
 
+/// Como o pagamento pela conta aparece para o usuário: saída da conta é débito
+/// (sai do saldo na hora e conta no mês da compra); o dinheiro que entra vai para a "Conta".
+String accountLabel(TxType type) => type == TxType.income ? 'Conta' : 'Débito';
+
 class Tx {
   const Tx({
     required this.id,

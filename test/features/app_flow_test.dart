@@ -553,6 +553,47 @@ void main() {
     expect(find.text('Parcela'), findsOneWidget);
   });
 
+  testWidgets('Pagamento: débito explica que sai do saldo; crédito diz em que fatura entra', (t) async {
+    late String cardId;
+    await pumpApp(t, location: '/add', seed: false, before: () async {
+      cardId = await repo.addCard(name: 'Itaú', closingDay: 31, dueDay: 7);
+    });
+    // saída: a conta aparece como Débito, com a explicação
+    expect(find.text('Débito'), findsOneWidget);
+    expect(find.text('Conta'), findsNothing);
+    expect(find.byKey(const Key('debitInfo')), findsOneWidget);
+    expect(find.byKey(const Key('instWhere')), findsNothing);
+
+    // cartão = crédito: some a explicação do débito e aparece a fatura
+    await tapVisible(t, find.byKey(Key('pay_$cardId')));
+    expect(find.byKey(const Key('debitInfo')), findsNothing);
+    expect(t.widget<Text>(find.byKey(const Key('instWhere'))).data, startsWith('Crédito: entra na fatura que vence em'));
+    await tapVisible(t, find.byKey(const Key('inst_3')));
+    expect(t.widget<Text>(find.byKey(const Key('instWhere'))).data,
+        startsWith('Crédito: a 1ª parcela entra na fatura que vence em'));
+
+    // entrada: o dinheiro entra na Conta (não é débito)
+    await tapVisible(t, find.text('Entrada'));
+    expect(find.text('Débito'), findsNothing);
+    expect(find.byKey(const Key('debitInfo')), findsNothing);
+  });
+
+  testWidgets('Lançamento pela conta aparece como Débito nas listas', (t) async {
+    late int id;
+    await pumpApp(t, seed: false, before: () async {
+      await repo.addPurchase(date: todayStr(), type: TxType.expense, amountCents: 1234,
+          desc: 'Café', cat: 'Alimentação', pay: payAccount);
+      await repo.addPurchase(date: todayStr(), type: TxType.income, amountCents: 5000,
+          desc: 'Freela', cat: 'Extra', pay: payAccount);
+      id = (await repo.loadLedger()).tx.firstWhere((x) => x.desc == 'Café').id;
+    });
+    expect(find.textContaining('Alimentação · Débito'), findsWidgets);
+    expect(find.textContaining('Extra · Conta'), findsWidgets);
+    await tapVisible(t, find.byKey(Key('tx_$id')).first);
+    await t.pumpAndSettle();
+    expect(find.text('Débito'), findsOneWidget); // "Pago com: Débito"
+  });
+
   testWidgets('Trocar para conta esconde as parcelas e grava à vista', (t) async {
     late String cardId;
     await pumpApp(t, location: '/add', before: () async {
@@ -561,7 +602,7 @@ void main() {
     await t.tap(find.byKey(const Key('key_5')));
     await tapVisible(t, find.byKey(Key('pay_$cardId')));
     await tapVisible(t, find.byKey(const Key('inst_6')));
-    await tapVisible(t, find.text('Conta'));
+    await tapVisible(t, find.text('Débito'));
     expect(find.byKey(const Key('inst_6')), findsNothing);
     await tapVisible(t, find.text('Lazer'));
     await tapVisible(t, find.byKey(const Key('save')));

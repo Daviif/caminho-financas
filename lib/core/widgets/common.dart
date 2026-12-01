@@ -76,7 +76,7 @@ class TxRowView extends StatelessWidget {
                   style: body(15, w: FontWeight.w500)),
               const SizedBox(height: 1),
               Text(
-                  '${tx.cat}${tx.isInstallment ? ' · ${tx.installmentNo}/${tx.installmentTotal}' : ''} · ${card?.name ?? 'Conta'}',
+                  '${tx.cat}${tx.isInstallment ? ' · ${tx.installmentNo}/${tx.installmentTotal}' : ''} · ${card?.name ?? accountLabel(tx.type)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: body(12, color: AppColors.muted)),
