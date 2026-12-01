@@ -7,6 +7,7 @@ import '../../core/providers.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/common.dart';
 import '../../domain/ledger.dart';
+import '../../domain/models.dart';
 import 'card_form.dart';
 
 Future<void> showCardDetail(BuildContext context, String cardId) =>
@@ -18,29 +19,46 @@ Future<void> showCardDetail(BuildContext context, String cardId) =>
           borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => DraggableScrollableSheet(
         expand: false,
-        initialChildSize: .8,
+        initialChildSize: .85,
         maxChildSize: .95,
         builder: (ctx, scroll) => _CardDetail(cardId: cardId, controller: scroll),
       ),
     );
 
-class _CardDetail extends ConsumerWidget {
+class _CardDetail extends ConsumerStatefulWidget {
   const _CardDetail({required this.cardId, required this.controller});
   final String cardId;
   final ScrollController controller;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_CardDetail> createState() => _CardDetailState();
+}
+
+class _CardDetailState extends ConsumerState<_CardDetail> {
+  /// Fatura escolhida: -1 fechada, 0 aberta, 1 próxima, 2 seguinte.
+  int? _sel;
+
+  @override
+  Widget build(BuildContext context) {
     final l = ref.watch(ledgerProvider).value;
-    final card = l?.cards.where((c) => c.id == cardId).firstOrNull;
+    final card = l?.cards.where((c) => c.id == widget.cardId).firstOrNull;
     if (l == null || card == null) return const SizedBox.shrink();
     final now = DateTime.now();
-    final cycle = Ledger.cycleOf(card, now);
-    final purchases = l.invoiceTx(card, cycle);
+
+    // A fatura fechada que ainda não venceu é a que se paga agora: vem primeiro.
+    final closed = l.closedInvoice(card, now);
+    final offsets = [if (closed != null) -1, 0, 1, 2];
+    final sel = offsets.contains(_sel) ? _sel! : offsets.first;
+    final selCycle = Ledger.cycleOf(card, now, offset: sel);
+    final purchases = l.invoiceTx(card, selCycle)
+      ..sort((a, b) {
+        final k = l.purchaseDate(b).compareTo(l.purchaseDate(a));
+        return k != 0 ? k : b.id.compareTo(a.id);
+      });
     final committed = l.committedInstallments(card, now);
 
     return ListView(
-      controller: controller,
+      controller: widget.controller,
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
       children: [
         Row(children: [
@@ -64,40 +82,67 @@ class _CardDetail extends ConsumerWidget {
         ),
         const SizedBox(height: 20),
         Text('Faturas', style: display(16)),
-        const SizedBox(height: 8),
-        for (var k = 0; k < 3; k++) _invoiceRow(l, card, now, k),
+        const SizedBox(height: 4),
+        for (final o in offsets) _invoiceRow(l, card, now, o, o == sel, closed != null),
         if (committed > 0) ...[
           const SizedBox(height: 12),
-          Text('Ainda a pagar em parcelas futuras: ${brl(committed)}',
+          Text('Em parcelas das faturas seguintes: ${brl(committed)}',
               key: const Key('committed'), style: body(13, color: AppColors.muted)),
         ],
         const SizedBox(height: 24),
-        Text('Compras da fatura atual', style: display(16)),
+        Text(
+          selCycle.due != null
+              ? 'Compras da fatura que vence em ${dayMonthShort(selCycle.due!)}'
+              : 'Compras desta fatura',
+          key: const Key('invoiceTitle'),
+          style: display(16),
+        ),
         const SizedBox(height: 8),
-        TxList(txs: purchases, cards: l.cards, empty: 'Nenhuma compra nesta fatura.'),
+        TxList(
+          txs: purchases,
+          cards: l.cards,
+          empty: 'Nenhuma compra nesta fatura.',
+          dateLabel: (t) => l.dateLabel(t, now),
+        ),
       ],
     );
   }
 
-  Widget _invoiceRow(Ledger l, card, DateTime now, int k) {
-    final cy = Ledger.cycleOf(card, now, offset: k);
-    final title = k == 0 ? 'Fatura atual' : k == 1 ? 'Próxima fatura' : 'Seguinte';
+  Widget _invoiceRow(Ledger l, CardAccount card, DateTime now, int o, bool selected, bool hasClosed) {
+    final cy = Ledger.cycleOf(card, now, offset: o);
+    final title = o == -1
+        ? 'Fatura fechada'
+        : o == 0
+            ? (hasClosed ? 'Fatura aberta' : 'Fatura atual')
+            : o == 1
+                ? 'Próxima fatura'
+                : 'Seguinte';
+    final closing = cy.closing ?? cy.end;
     final sub = cy.due != null
-        ? 'Fecha ${dayMonthShort(cy.closing ?? cy.end)} · vence ${dayMonthShort(cy.due!)}'
+        ? '${o == -1 ? 'Fechou' : 'Fecha'} ${dayMonthShort(closing)} · vence ${dayMonthShort(cy.due!)}'
         : 'Até ${dayMonthShort(cy.end)}';
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      decoration: BoxDecoration(
-          border: k == 0 ? null : const Border(top: BorderSide(color: AppColors.line))),
-      child: Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: body(15, w: FontWeight.w500)),
-            Text(sub, style: body(12, color: AppColors.muted)),
-          ]),
+    return InkWell(
+      key: Key('inv_$o'),
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => setState(() => _sel = o),
+      child: Container(
+        margin: const EdgeInsets.only(top: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.surface2 : Colors.transparent,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: selected ? AppColors.accent : Colors.transparent),
         ),
-        Text(brl(l.invoiceOf(card, cy)), key: Key('invoice_$k'), style: display(18)),
-      ]),
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: body(15, w: FontWeight.w500)),
+              Text(sub, style: body(12, color: AppColors.muted)),
+            ]),
+          ),
+          Text(brl(l.invoiceOf(card, cy)), key: Key('invoice_$o'), style: display(18)),
+        ]),
+      ),
     );
   }
 }

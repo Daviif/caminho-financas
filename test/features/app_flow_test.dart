@@ -1,5 +1,6 @@
 import 'package:caminho_financas/app.dart';
 import 'package:caminho_financas/core/providers.dart';
+import 'package:caminho_financas/core/widgets/common.dart';
 import 'package:caminho_financas/data/db.dart';
 import 'package:caminho_financas/data/repository.dart';
 import 'package:caminho_financas/domain/models.dart';
@@ -694,8 +695,86 @@ void main() {
     expect(v('invoice_0'), 'R\$ 300,00');
     expect(v('invoice_1'), 'R\$ 300,00');
     expect(v('invoice_2'), 'R\$ 300,00');
-    expect(v('committed'), 'Ainda a pagar em parcelas futuras: R\$ 600,00');
+    expect(v('committed'), 'Em parcelas das faturas seguintes: R\$ 600,00');
     expect(find.textContaining('1/3'), findsWidgets);
+  });
+
+  testWidgets('Últimos lançamentos: compra parcelada aparece uma vez, não uma linha por mês', (t) async {
+    await pumpApp(t, seed: false, before: () async {
+      final c = await repo.addCard(name: 'Cartão', closingDay: 30, dueDay: 7);
+      // compra de 5 meses atrás em 6x: as parcelas 2 a 5 já têm data no passado
+      final n = DateTime.now();
+      final d = DateTime(n.year, n.month - 5, 8);
+      await repo.addPurchase(
+          date: '${d.year}-${d.month.toString().padLeft(2, '0')}-08',
+          type: TxType.expense, amountCents: 60000, desc: 'Compra parcelada',
+          cat: 'Compras online', pay: c, installments: 6);
+    });
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    expect(l.tx.length, 6);
+    expect(l.recent(10, DateTime.now()).map((x) => x.installmentNo), [1]);
+    // na tela: o título aparece na lista dos últimos lançamentos uma única vez
+    expect(find.text('Compra parcelada'), findsOneWidget);
+  });
+
+  testWidgets('Cartão com fatura fechada: mostra a fechada primeiro e deixa ver as compras de cada fatura', (t) async {
+    // Fecha HOJE e vence dia 31: sempre existe uma fatura fechada ainda por vencer,
+    // seja qual for o dia em que o teste roda.
+    final today = DateTime.now();
+    final yesterday = DateTime(today.year, today.month, today.day - 1);
+    String d(DateTime x) =>
+        '${x.year}-${x.month.toString().padLeft(2, '0')}-${x.day.toString().padLeft(2, '0')}';
+    late String cardId;
+    await pumpApp(t, seed: false, before: () async {
+      cardId = await repo.addCard(name: 'Cartão', closingDay: today.day, dueDay: 31);
+      await repo.addPurchase(date: d(yesterday), type: TxType.expense, amountCents: 3000,
+          desc: 'Gasolina', cat: 'Transporte', pay: cardId);
+      await repo.addPurchase(date: d(today), type: TxType.expense, amountCents: 1000,
+          desc: 'Lanche', cat: 'Alimentação', pay: cardId);
+    });
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    final card = l.cards.single;
+    final closed = l.closedInvoice(card, today);
+    expect(closed, isNotNull);
+    expect(l.invoiceOf(card, closed!), 3000); // ontem está na fechada
+    expect(l.invoice(card, today), 1000); // hoje (dia do fechamento) já é da aberta
+
+    // Início: o cartão mostra a fechada (a que se paga) e a aberta logo abaixo
+    expect(t.widget<Text>(find.byKey(Key('invoice_$cardId'))).data, 'R\$ 30,00');
+    expect(t.widget<Text>(find.byKey(Key('cardLabel_$cardId'))).data, startsWith('Fechada · vence'));
+    expect(t.widget<Text>(find.byKey(Key('cardOpen_$cardId'))).data, 'Aberta: R\$ 10,00');
+
+    await tapVisible(t, find.byKey(Key('card_$cardId')));
+    await t.pumpAndSettle();
+    expect(find.text('Fatura fechada'), findsOneWidget);
+    expect(find.text('Fatura aberta'), findsOneWidget);
+    expect(find.text('Fatura atual'), findsNothing);
+    expect(t.widget<Text>(find.byKey(const Key('invoice_-1'))).data, 'R\$ 30,00');
+    expect(t.widget<Text>(find.byKey(const Key('invoice_0'))).data, 'R\$ 10,00');
+    // por padrão lista as compras da fatura fechada (só dentro da folha do cartão)
+    Finder inSheet(String text) =>
+        find.descendant(of: find.byType(DraggableScrollableSheet), matching: find.text(text));
+    expect(inSheet('Gasolina'), findsOneWidget);
+    expect(inSheet('Lanche'), findsNothing);
+    // tocar na aberta troca a lista
+    await t.tap(find.byKey(const Key('inv_0')));
+    await t.pumpAndSettle();
+    expect(inSheet('Lanche'), findsOneWidget);
+    expect(inSheet('Gasolina'), findsNothing);
+  });
+
+  testWidgets('Cartão sem fatura fechada pendente mostra só "Fatura atual"', (t) async {
+    // Fecha em 1 e vence dia 1: a última fatura fechada já venceu (ou vence antes de hoje).
+    late String cardId;
+    await pumpApp(t, seed: false, before: () async {
+      cardId = await repo.addCard(name: 'Nu', closingDay: 1, dueDay: 1);
+    });
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    if (l.closedInvoice(l.cards.single, DateTime.now()) != null) return; // só vale se não houver fechada
+    await tapVisible(t, find.byKey(Key('card_$cardId')));
+    await t.pumpAndSettle();
+    expect(find.text('Fatura atual'), findsOneWidget);
+    expect(find.text('Fatura fechada'), findsNothing);
   });
 
   testWidgets('Gastos: lista por categoria expande as compras', (t) async {

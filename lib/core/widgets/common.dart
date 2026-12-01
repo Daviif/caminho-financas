@@ -159,10 +159,12 @@ String signedPct(int? p, {String none = 'novo'}) =>
     p == null ? none : '${p >= 0 ? '+' : ''}$p%';
 
 extension LedgerX on Ledger {
-  /// Últimos lançamentos já ocorridos (parcelas futuras ficam de fora).
+  /// Últimos lançamentos já ocorridos (as parcelas seguintes à primeira ficam de fora).
   List<Tx> recent(int n, DateTime now) {
     final today = ymd(now);
-    final l = tx.where((t) => t.date.compareTo(today) <= 0).toList()..sort((a, b) {
+    // Só o que foi lançado de fato: uma compra parcelada entra uma vez (a 1ª
+    // parcela, com a data da compra), e não uma linha por mês.
+    final l = tx.where((t) => t.installmentNo <= 1 && t.date.compareTo(today) <= 0).toList()..sort((a, b) {
         final c = b.date.compareTo(a.date);
         return c != 0 ? c : b.id.compareTo(a.id);
       });

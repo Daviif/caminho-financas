@@ -281,13 +281,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ),
       );
 
-  /// Cartão com a fatura estimada e o avanço do ciclo.
+  /// Cartão com a fatura que se paga agora (a fechada, até vencer; senão a
+  /// aberta) e o avanço do ciclo da fatura aberta.
   Widget _cardTile(Ledger l, CardAccount c, DateTime now) {
-    final cy = Ledger.cycleOf(c, now);
     final incomplete = c.isIncomplete;
+    final open = Ledger.cycleOf(c, now);
+    final closed = l.closedInvoice(c, now);
+    final shown = closed ?? open;
+    final label = incomplete
+        ? 'Fatura estimada'
+        : closed != null
+            ? 'Fechada · vence ${dayMonthShort(closed.due!)}'
+            : 'Aberta · fecha ${dayMonthShort(open.closing ?? open.end)}';
     final sub = incomplete
         ? 'Informar fechamento e vencimento'
-        : 'Fecha dia ${c.closingDay} · vence ${cy.due != null ? dayMonthShort(cy.due!) : 'dia ${c.dueDay}'}';
+        : 'Fecha dia ${c.closingDay} · vence dia ${c.dueDay}';
     return InkWell(
       key: Key('card_${c.id}'),
       borderRadius: BorderRadius.circular(20),
@@ -310,20 +318,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: body(14, w: FontWeight.w500))),
           ]),
-          const SizedBox(height: 14),
-          Text(brl(l.invoice(c, now)), key: Key('invoice_${c.id}'), style: display(24)),
+          const SizedBox(height: 12),
+          Text(label, key: Key('cardLabel_${c.id}'), maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: body(12, color: AppColors.muted)),
+          Text(brl(l.invoiceOf(c, shown)), key: Key('invoice_${c.id}'), style: display(24)),
           const SizedBox(height: 8),
-          Container(
-            height: 6,
-            decoration: BoxDecoration(color: AppColors.surface2, borderRadius: BorderRadius.circular(99)),
-            alignment: Alignment.centerLeft,
-            child: FractionallySizedBox(
-              widthFactor: incomplete ? 0 : cy.progress(now),
-              child: Container(
-                  decoration: BoxDecoration(
-                      color: AppColors.accent, borderRadius: BorderRadius.circular(99))),
+          if (closed != null)
+            Text('Aberta: ${brl(l.invoiceOf(c, open))}',
+                key: Key('cardOpen_${c.id}'), style: body(12, color: AppColors.muted))
+          else
+            Container(
+              height: 6,
+              decoration: BoxDecoration(color: AppColors.surface2, borderRadius: BorderRadius.circular(99)),
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(
+                widthFactor: incomplete ? 0 : open.progress(now),
+                child: Container(
+                    decoration: BoxDecoration(
+                        color: AppColors.accent, borderRadius: BorderRadius.circular(99))),
+              ),
             ),
-          ),
           const SizedBox(height: 6),
           Text(sub,
               maxLines: 2,

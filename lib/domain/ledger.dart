@@ -78,15 +78,22 @@ class Ledger {
   /// Lançamentos que pesam num dia, pela data de competência.
   List<Tx> txOn(String date) => tx.where((t) => effectiveDate(t) == date).toList();
 
-  /// Texto da data de um lançamento em listas: a data da compra, ou, nas
-  /// parcelas seguintes à primeira (cuja data é só a do mês), o vencimento.
-  String dateLabel(Tx t, DateTime now) {
-    if (t.isExpense && t.pay != payAccount && t.installmentNo > 1) {
-      final e = effectiveDate(t);
-      if (e != t.date) return 'vence ${dayMonthShort(e)}';
-    }
-    return friendlyDate(t.date, now);
+  /// Data real da compra. Numa compra parcelada, cada parcela guarda só a data
+  /// do seu mês; a compra é a data da 1ª parcela (ou, se ela foi apagada, a
+  /// data desta parcela recuada ao mês da compra).
+  String purchaseDate(Tx t) {
+    if (t.installmentNo <= 1 || t.groupId == null) return t.date;
+    final first = tx.where((x) => x.groupId == t.groupId && x.installmentNo == 1).firstOrNull;
+    if (first != null) return first.date;
+    final d = parseYmd(t.date);
+    final ym = addMonths('${d.year}-${d.month.toString().padLeft(2, '0')}', -(t.installmentNo - 1));
+    final day = d.day > daysIn(ym) ? daysIn(ym) : d.day;
+    return '$ym-${day.toString().padLeft(2, '0')}';
   }
+
+  /// Texto da data de um lançamento em listas: sempre a data real da compra
+  /// (uma parcela 7/8 de uma compra de junho mostra junho, não dezembro).
+  String dateLabel(Tx t, DateTime now) => friendlyDate(purchaseDate(t), now);
 
   static int sum(Iterable<Tx> a) => a.fold(0, (s, t) => s + t.amountCents);
 
@@ -168,9 +175,23 @@ class Ledger {
       return k != 0 ? k : b.id.compareTo(a.id);
     });
 
-  /// Parcelas futuras ainda por vir (data depois de [now]) neste cartão.
-  int committedInstallments(CardAccount c, DateTime now) => sum(tx.where((t) =>
-      t.pay == c.id && t.isInstallment && t.date.compareTo(ymd(now)) > 0));
+  /// Fatura que já fechou mas ainda não venceu: a que o usuário precisa pagar
+  /// agora. Nulo se a última fatura fechada já venceu (ou faltam dados do cartão).
+  /// Não sabemos se foi paga; depois do vencimento ela deixa de aparecer.
+  InvoiceCycle? closedInvoice(CardAccount c, DateTime now) {
+    if (c.isIncomplete) return null;
+    final cy = cycleOf(c, now, offset: -1);
+    final due = cy.due;
+    return due != null && due.compareTo(ymd(now)) >= 0 ? cy : null;
+  }
+
+  /// Parcelas que estão nas faturas DEPOIS da aberta (a aberta e a fechada já
+  /// aparecem nos seus próprios valores).
+  int committedInstallments(CardAccount c, DateTime now) {
+    final open = cycleOf(c, now);
+    return sum(tx.where((t) =>
+        t.pay == c.id && t.isInstallment && t.date.compareTo(open.end) > 0));
+  }
 
   /// A compra a que [t] pertence: ele mesmo, ou todas as parcelas do grupo.
   PurchaseRef purchaseOf(Tx t) {

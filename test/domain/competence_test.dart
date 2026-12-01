@@ -117,17 +117,27 @@ void main() {
     expect(l.balance(), 5000);
   });
 
-  group('rótulo da data', () {
+  group('rótulo da data: sempre a data real da compra', () {
     const c = CardAccount(id: 'k', name: 'K', closingDay: 31, dueDay: 7);
     final tx = purchase('k', '2026-07-25', 50000, 5);
     final l = ledger(c, tx);
     final now = DateTime(2026, 7, 30);
-    test('1ª parcela e à vista mostram a data da compra', () {
+    test('1ª parcela mostra a data da compra', () {
       expect(l.dateLabel(tx[0], now), '25 jul');
     });
-    test('parcelas seguintes mostram o vencimento', () {
-      expect(l.dateLabel(tx[1], now), 'vence 7 set');
-      expect(l.dateLabel(tx[4], now), 'vence 7 dez');
+    test('parcelas seguintes também mostram a compra (25 jul), não o mês da parcela', () {
+      expect(l.dateLabel(tx[1], now), '25 jul');
+      expect(l.dateLabel(tx[4], now), '25 jul');
+      expect(l.purchaseDate(tx[4]), '2026-07-25');
+    });
+    test('se a 1ª parcela foi apagada, recua ao mês da compra', () {
+      final sem1 = ledger(c, tx.sublist(1));
+      expect(sem1.purchaseDate(sem1.tx[2]), '2026-07-25'); // parcela 4: 25/10 menos 3 meses
+    });
+    test('compra no dia 31 recuando por mês curto mantém o último dia', () {
+      final t31 = purchase('k', '2026-01-31', 30000, 3); // 31/01, 28/02, 31/03
+      final l31 = ledger(c, t31.sublist(1));
+      expect(l31.purchaseDate(l31.tx.last), '2026-01-31');
     });
   });
 
@@ -170,6 +180,56 @@ void main() {
       final l = ledger(c, [deb]);
       expect(l.effectiveDate(deb), '2026-10-30');
       expect(l.monthTx('2026-10').length, 1);
+    });
+  });
+
+  group('cartão que fecha dia 30 (dados inventados): fecha dia 30, vence dia 7, hoje 01/12', () {
+    const card = CardAccount(id: 'k', name: 'Cartão', closingDay: 30, dueDay: 7);
+    final now = DateTime(2026, 12, 1);
+    // Valores (centavos). Parcelas iguais, então total = parcela × n.
+    final tx = [
+      ...purchase('k', '2026-11-13', 3000, 1, firstId: 1), // Gasolina, 13/11
+      ...purchase('k', '2026-06-08', 7000 * 8, 8, firstId: 10), // Parcelada 8x
+      ...purchase('k', '2026-06-08', 4000 * 9, 9, firstId: 30), // Parcelada 9x
+      ...purchase('k', '2026-03-05', 12000 * 10, 10, firstId: 50), // Item C 10x
+    ];
+    final l = ledger(card, tx);
+
+    test('a fatura fechada (vence 07/12) existe e é a que se paga agora', () {
+      final closed = l.closedInvoice(card, now)!;
+      expect((closed.closing, closed.due), ('2026-11-30', '2026-12-07'));
+    });
+    test('a fechada tem a gasolina de 13/11 e as parcelas de novembro', () {
+      final closed = l.closedInvoice(card, now)!;
+      final names = l.invoiceTx(card, closed).map((t) => '${t.desc}${t.isInstallment ? ' ${t.installmentNo}/${t.installmentTotal}' : ''}');
+      expect(names, containsAll(['Notebook', 'Notebook 6/8', 'Notebook 6/9', 'Notebook 9/10']));
+      // 3000 + 7000 + 4000 + 15000
+      expect(l.invoiceOf(card, closed), 26000);
+    });
+    test('a gasolina diz que vence em 07/12, igual à fatura fechada', () {
+      expect(l.effectiveDate(tx.first), '2026-12-07');
+    });
+    test('fatura aberta, próxima e seguinte batem', () {
+      expect(l.invoice(card, now), 23000); // 230,00
+      expect(l.invoice(card, now, offset: 1), 11000); // 110,00
+      expect(l.invoice(card, now, offset: 2), 4000); // 40,00
+    });
+    test('"em parcelas das faturas seguintes" não conta a aberta nem a fechada', () {
+      // 8/8 (7000) + 8/9 (4000) + 9/9 (4000) = 150,00 (antes mostrava 300,00)
+      expect(l.committedInstallments(card, now), 15000);
+    });
+    test('parcela 7/8 de uma compra de junho mostra 8 jun, não 8 dez', () {
+      final p7 = l.tx.firstWhere((t) => t.installmentNo == 7 && t.installmentTotal == 8);
+      expect(p7.date, '2026-12-08'); // data interna da parcela
+      expect(l.dateLabel(p7, now), '8 jun'); // o que o usuário vê
+    });
+    test('depois do vencimento a fechada some e a aberta vira a fatura atual', () {
+      expect(l.closedInvoice(card, DateTime(2026, 12, 7)), isNotNull); // no dia ainda aparece
+      expect(l.closedInvoice(card, DateTime(2026, 12, 8)), isNull);
+    });
+    test('cartão sem dados não tem fatura fechada', () {
+      expect(l.closedInvoice(const CardAccount(id: 'k', name: 'K'), now), isNull);
+      expect(l.closedInvoice(const CardAccount(id: 'k', name: 'K', closingDay: 30), now), isNull);
     });
   });
 
