@@ -40,6 +40,7 @@ class _AddScreenState extends ConsumerState<AddScreen> {
       };
   String? get _viaCard => _method == _Method.debit ? _card : null;
   int _inst = 1; // parcelas (só no cartão)
+  bool _repeat = false; // repetir todo mês
   String? _hint; // "Entendi: ..." depois de preencher por frase
   String _date = ymd(DateTime.now());
   final _desc = TextEditingController();
@@ -160,6 +161,10 @@ class _AddScreenState extends ConsumerState<AddScreen> {
       await repo.replacePurchase(widget.editing!,
           date: _date, type: _type, amountCents: cents, desc: desc,
           cat: _cat!, pay: pay, installments: inst, viaCard: via);
+    } else if (_repeat && inst == 1) {
+      await repo.addRecurring(
+          date: _date, type: _type, amountCents: cents, desc: desc,
+          cat: _cat!, pay: pay, viaCard: via);
     } else {
       await repo.addPurchase(
           date: _date, type: _type, amountCents: cents, desc: desc,
@@ -421,6 +426,21 @@ class _AddScreenState extends ConsumerState<AddScreen> {
                   key: const Key('pickCard'), style: body(12, color: AppColors.muted)),
             ],
             if (_method == _Method.credit && _card != null) ..._installmentsSection(cards),
+          ],
+          if (widget.editing == null && !(out && _method == _Method.credit && _inst > 1)) ...[
+            const SizedBox(height: 8),
+            SwitchListTile(
+              key: const Key('repeatSwitch'),
+              contentPadding: EdgeInsets.zero,
+              activeThumbColor: AppColors.accent,
+              title: Text('Repetir todo mês', style: body(14, w: FontWeight.w500)),
+              subtitle: _repeat
+                  ? Text('Lança sozinho todo dia ${parseYmd(_date).day} (nos meses curtos, no último dia).',
+                      key: const Key('repeatInfo'), style: body(12, color: AppColors.muted))
+                  : Text('Aluguel, assinatura, salário...', style: body(12, color: AppColors.muted)),
+              value: _repeat,
+              onChanged: (v) => setState(() => _repeat = v),
+            ),
           ],
           const SizedBox(height: 16),
           _keypad(),

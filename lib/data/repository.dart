@@ -6,6 +6,8 @@ import '../domain/ai_config.dart';
 import '../domain/installments.dart';
 import '../domain/ledger.dart';
 import '../domain/models.dart';
+import '../domain/recurrence.dart';
+import '../core/dates.dart';
 import '../domain/seed.dart';
 import 'backup.dart';
 import 'db.dart';
@@ -35,6 +37,20 @@ class LedgerRepository {
         installmentTotal: r.installmentTotal,
         groupId: r.groupId,
         viaCard: r.viaCard,
+        recurrenceId: r.recurrenceId,
+      );
+
+  Recurrence _rec(RecurrenceRow r) => Recurrence(
+        id: r.id,
+        type: TxType.fromCode(r.type),
+        amountCents: r.amountCents,
+        desc: r.description,
+        cat: r.category,
+        pay: r.pay,
+        viaCard: r.viaCard,
+        day: r.day,
+        startMonth: r.startMonth,
+        lastMonth: r.lastMonth,
       );
 
   InvoicePayment _pay(PaymentRow r) => InvoicePayment(
@@ -61,13 +77,14 @@ class LedgerRepository {
     final cardQ = _db.select(_db.cards)..orderBy([(c) => OrderingTerm.asc(c.id)]);
     final setQ = _db.select(_db.settings);
     final payQ = _db.select(_db.invoicePayments);
-    return _combine(txQ.watch(), cardQ.watch(), setQ.watch(), payQ.watch());
+    final recQ = _db.select(_db.recurrences);
+    return _combine(txQ.watch(), cardQ.watch(), setQ.watch(), payQ.watch(), recQ.watch());
   }
 
   Stream<Ledger> _combine(Stream<List<TxRow>> a, Stream<List<CardRow>> b,
-      Stream<List<SettingsRow>> c, Stream<List<PaymentRow>> d) async* {
+      Stream<List<SettingsRow>> c, Stream<List<PaymentRow>> d, Stream<List<RecurrenceRow>> e) async* {
     // Reconsulta tudo a cada mudança: os volumes são pequenos.
-    await for (final _ in _merge([a, b, c, d])) {
+    await for (final _ in _merge([a, b, c, d, e])) {
       yield await loadLedger();
     }
   }
@@ -99,6 +116,7 @@ class LedgerRepository {
     final pays = await (_db.select(_db.invoicePayments)
           ..orderBy([(t) => OrderingTerm.asc(t.paidDate), (t) => OrderingTerm.asc(t.id)]))
         .get();
+    final recs = await (_db.select(_db.recurrences)..orderBy([(t) => OrderingTerm.asc(t.id)])).get();
     final s = await (_db.select(_db.settings)..where((t) => t.id.equals(1))).getSingleOrNull();
     // Na primeira vez (instalação nova ou atualização), começa a acompanhar as
     // faturas a partir de hoje: as que já venceram antes não viram "atrasadas".
@@ -116,6 +134,7 @@ class LedgerRepository {
       ai: _ai(s),
       payments: pays.map(_pay).toList(),
       trackedFrom: tracked,
+      recurrences: recs.map(_rec).toList(),
     );
   }
 
@@ -131,6 +150,7 @@ class LedgerRepository {
     required String pay,
     int installments = 1,
     String? viaCard,
+    int? recurrenceId,
   }) async {
     if (amountCents <= 0) throw ArgumentError.value(amountCents, 'amountCents');
     // Só o crédito (pay = id do cartão) parcela; débito (conta) e dinheiro não.
@@ -157,11 +177,89 @@ class LedgerRepository {
             category: cat,
             pay: type == TxType.income ? payAccount : pay,
             viaCard: Value(debitCard),
+            recurrenceId: Value(recurrenceId),
             installmentNo: Value(i + 1),
             installmentTotal: Value(n),
             groupId: Value(group),
           ),
       ]);
+    });
+  }
+
+  /// Lança agora e passa a lançar sozinho todo mês, no mesmo dia (dia 31 cai no
+  /// último dia dos meses curtos). Nunca é parcelado.
+  Future<void> addRecurring({
+    required String date,
+    required TxType type,
+    required int amountCents,
+    required String desc,
+    required String cat,
+    required String pay,
+    String? viaCard,
+  }) async {
+    final ym = ymOf(date);
+    final isIncome = type == TxType.income;
+    final rulePay = isIncome ? payAccount : pay;
+    final debitCard = type == TxType.expense && rulePay == payAccount ? viaCard : null;
+    await _db.transaction(() async {
+      final id = await _db.into(_db.recurrences).insert(RecurrencesCompanion.insert(
+            type: type.code,
+            amountCents: amountCents,
+            description: desc,
+            category: cat,
+            pay: rulePay,
+            viaCard: Value(debitCard),
+            day: parseYmd(date).day,
+            startMonth: ym,
+            lastMonth: ym,
+          ));
+      // valida e grava o primeiro lançamento; se falhar, a regra também é desfeita
+      await addPurchase(
+          date: date, type: type, amountCents: amountCents, desc: desc, cat: cat,
+          pay: pay, viaCard: viaCard, recurrenceId: id);
+    });
+  }
+
+  /// Cria os lançamentos dos meses que já chegaram. Seguro de chamar sempre:
+  /// cada mês é gerado uma vez, mesmo que o lançamento seja apagado depois.
+  /// Retorna quantos lançamentos criou.
+  Future<int> applyRecurrences() async {
+    final today = _clock();
+    var made = 0;
+    await _db.transaction(() async {
+      for (final row in await _db.select(_db.recurrences).get()) {
+        final r = _rec(row);
+        final months = dueMonths(r, today);
+        if (months.isEmpty) continue;
+        await _db.batch((b) {
+          b.insertAll(_db.transactions, [
+            for (final ym in months)
+              TransactionsCompanion.insert(
+                date: recurrenceDate(ym, r.day),
+                type: r.type.code,
+                amountCents: r.amountCents,
+                description: r.desc,
+                category: r.cat,
+                pay: r.pay,
+                viaCard: Value(r.viaCard),
+                recurrenceId: Value(r.id),
+              ),
+          ]);
+        });
+        await (_db.update(_db.recurrences)..where((t) => t.id.equals(r.id)))
+            .write(RecurrencesCompanion(lastMonth: Value(months.last)));
+        made += months.length;
+      }
+    });
+    return made;
+  }
+
+  /// Para de lançar sozinho. Os lançamentos que já foram criados ficam.
+  Future<void> stopRecurrence(int id) async {
+    await _db.transaction(() async {
+      await (_db.delete(_db.recurrences)..where((t) => t.id.equals(id))).go();
+      await (_db.update(_db.transactions)..where((t) => t.recurrenceId.equals(id)))
+          .write(const TransactionsCompanion(recurrenceId: Value(null)));
     });
   }
 
@@ -294,6 +392,10 @@ class LedgerRepository {
           ..where((t) => t.pay.equals(id) | t.viaCard.equals(id)))
         .get();
     if (used.isNotEmpty) return false;
+    final usedByRule = await (_db.select(_db.recurrences)
+          ..where((r) => r.pay.equals(id) | r.viaCard.equals(id)))
+        .get();
+    if (usedByRule.isNotEmpty) return false;
     await (_db.delete(_db.invoicePayments)..where((p) => p.cardId.equals(id))).go();
     await (_db.delete(_db.cards)..where((c) => c.id.equals(id))).go();
     return true;
@@ -335,6 +437,7 @@ class LedgerRepository {
       await _db.delete(_db.transactions).go();
       await _db.delete(_db.cards).go();
       await _db.delete(_db.invoicePayments).go();
+      await _db.delete(_db.recurrences).go();
       // O saldo volta a zero, mas o servidor de IA configurado é mantido.
       await (_db.update(_db.settings)..where((t) => t.id.equals(1)))
           .write(const SettingsCompanion(openBalanceCents: Value(0), trackedFrom: Value(null)));
@@ -348,6 +451,7 @@ class LedgerRepository {
       await _db.delete(_db.transactions).go();
       await _db.delete(_db.cards).go();
       await _db.delete(_db.invoicePayments).go();
+      await _db.delete(_db.recurrences).go();
       await _db.batch((b) {
         b.insertAll(_db.transactions, [
           for (final t in seed.tx)

@@ -53,6 +53,49 @@ void main() {
     expect(b.balance(), a.balance());
   });
 
+  test('backup leva as recorrências e o vínculo dos lançamentos', () async {
+    await repo.addRecurring(
+        date: '2026-02-10', type: TxType.expense, amountCents: 2500,
+        desc: 'Assinatura', cat: 'Lazer', pay: payAccount);
+    await repo.applyRecurrences();
+    final json = await repo.exportBackup();
+    final a = await repo.loadLedger();
+
+    final db2 = AppDatabase(NativeDatabase.memory());
+    addTearDown(db2.close);
+    final repo2 = LedgerRepository(db2, clock: () => DateTime(2026, 3, 20));
+    final sum = await repo2.restoreBackup(json);
+    final b = await repo2.loadLedger();
+    expect(sum.recurrences, 1);
+    expect(b.recurrences.single.lastMonth, a.recurrences.single.lastMonth);
+    expect(b.tx.map((t) => t.recurrenceId).toList(), a.tx.map((t) => t.recurrenceId).toList());
+    // continua em dia depois de restaurar: não duplica
+    expect(await repo2.applyRecurrences(), 0);
+  });
+
+  test('backup da versão 1 (sem recorrências) ainda restaura', () async {
+    final v1 = jsonEncode({
+      'app': 'caminho-financas', 'version': 1, 'openBalanceCents': 1000,
+      'cards': <Object?>[], 'transactions': <Object?>[], 'payments': <Object?>[],
+    });
+    final sum = await repo.restoreBackup(v1);
+    expect(sum.recurrences, 0);
+    expect((await repo.loadLedger()).openBalanceCents, 1000);
+  });
+
+  test('recorrência inválida no backup é recusada', () async {
+    final bad = jsonEncode({
+      'app': 'caminho-financas', 'version': 2, 'openBalanceCents': 0,
+      'cards': <Object?>[], 'transactions': <Object?>[], 'payments': <Object?>[],
+      'recurrences': [
+        {'id': 1, 'type': 'out', 'amountCents': 1, 'description': 'x', 'category': 'y',
+         'pay': 'acc', 'day': 40, 'startMonth': '2026-01', 'lastMonth': '2026-01'}
+      ],
+    });
+    await expectLater(repo.restoreBackup(bad),
+        throwsA(isA<FormatException>().having((e) => e.message, 'msg', contains('1 a 31'))));
+  });
+
   test('restaurar substitui o que já existe e mantém o servidor de IA', () async {
     await populate();
     final json = await repo.exportBackup();

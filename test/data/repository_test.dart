@@ -557,4 +557,153 @@ void main() {
     expect(l.cards.single.dueDay, isNull); // vira pendência
     expect(l.openBalanceCents, 5000);
   });
+
+  group('recorrentes', () {
+    Future<LedgerRepository> at(DateTime d) async => LedgerRepository(db, clock: () => d);
+
+    test('cria o primeiro lançamento na hora e a regra', () async {
+      await repo.addRecurring(
+          date: '2026-03-05', type: TxType.expense, amountCents: 150000,
+          desc: 'Aluguel', cat: 'Moradia', pay: payAccount);
+      final l = await repo.loadLedger();
+      expect(l.tx.single.recurrenceId, l.recurrences.single.id);
+      expect(l.recurrences.single.day, 5);
+      expect(l.recurrences.single.lastMonth, '2026-03');
+      expect(await repo.applyRecurrences(), 0); // nada em dia
+    });
+
+    test('gera os meses que passaram e não repete', () async {
+      await repo.addRecurring(
+          date: '2026-01-10', type: TxType.expense, amountCents: 3990,
+          desc: 'Assinatura', cat: 'Lazer', pay: payAccount);
+      // hoje é 20/03: faltam fev e mar
+      expect(await repo.applyRecurrences(), 2);
+      expect(await repo.applyRecurrences(), 0);
+      final l = await repo.loadLedger();
+      expect(l.tx.map((t) => t.date).toList(), ['2026-01-10', '2026-02-10', '2026-03-10']);
+      expect(l.tx.every((t) => t.amountCents == 3990 && t.desc == 'Assinatura'), isTrue);
+      // abrindo só em junho, completa até junho
+      final later = await at(DateTime(2026, 6, 9));
+      expect(await later.applyRecurrences(), 2); // abr e mai (10/06 ainda não chegou)
+    });
+
+    test('lançamento apagado não volta', () async {
+      await repo.addRecurring(
+          date: '2026-02-10', type: TxType.expense, amountCents: 1000,
+          desc: 'x', cat: 'Outros', pay: payAccount);
+      await repo.applyRecurrences();
+      final mar = (await repo.loadLedger()).tx.firstWhere((t) => t.date == '2026-03-10');
+      await repo.deleteTxById(mar.id);
+      await repo.applyRecurrences();
+      expect((await repo.loadLedger()).tx.where((t) => t.date == '2026-03-10'), isEmpty);
+    });
+
+    test('dia 31 cai no último dia dos meses curtos', () async {
+      await repo.addRecurring(
+          date: '2026-01-31', type: TxType.income, amountCents: 500000,
+          desc: 'Salário', cat: 'Renda', pay: payAccount);
+      await repo.applyRecurrences();
+      final l = await repo.loadLedger();
+      expect(l.tx.map((t) => t.date).toList(), ['2026-01-31', '2026-02-28']);
+      expect(l.tx.every((t) => t.type == TxType.income && t.pay == payAccount), isTrue);
+    });
+
+    test('no cartão cai na fatura certa e cada mês gera um lançamento no crédito', () async {
+      final card = await newCard(); // fecha 12, vence 20
+      await repo.addRecurring(
+          date: '2026-01-15', type: TxType.expense, amountCents: 5000,
+          desc: 'Streaming', cat: 'Lazer', pay: card);
+      await repo.applyRecurrences();
+      final l = await repo.loadLedger();
+      expect(l.tx.length, 3);
+      expect(l.tx.every((t) => t.pay == card), isTrue);
+      // comprado dia 15 (depois do fechamento 12) → vence no mês seguinte
+      expect(l.effectiveDate(l.tx.first), '2026-02-20');
+    });
+
+    test('parar mantém o que já foi lançado e para de gerar', () async {
+      await repo.addRecurring(
+          date: '2026-02-10', type: TxType.expense, amountCents: 1000,
+          desc: 'x', cat: 'Outros', pay: payAccount);
+      await repo.applyRecurrences();
+      final id = (await repo.loadLedger()).recurrences.single.id;
+      await repo.stopRecurrence(id);
+      final later = await at(DateTime(2026, 8, 1));
+      expect(await later.applyRecurrences(), 0);
+      final l = await repo.loadLedger();
+      expect(l.recurrences, isEmpty);
+      expect(l.tx.length, 2);
+      expect(l.tx.every((t) => t.recurrenceId == null), isTrue);
+    });
+
+    test('cartão usado por uma regra não pode ser apagado', () async {
+      final card = await newCard();
+      await repo.addRecurring(
+          date: '2026-03-15', type: TxType.expense, amountCents: 5000,
+          desc: 'x', cat: 'Outros', pay: card);
+      // apaga o lançamento, mas a regra ainda usa o cartão
+      final tx = (await repo.loadLedger()).tx.single;
+      await repo.deleteTxById(tx.id);
+      expect(await repo.deleteCard(card), isFalse);
+      await repo.stopRecurrence((await repo.loadLedger()).recurrences.single.id);
+      expect(await repo.deleteCard(card), isTrue);
+    });
+
+    test('valor inválido não deixa regra órfã', () async {
+      await expectLater(
+          repo.addRecurring(
+              date: '2026-03-05', type: TxType.expense, amountCents: 0,
+              desc: 'x', cat: 'Outros', pay: payAccount),
+          throwsArgumentError);
+      expect((await repo.loadLedger()).recurrences, isEmpty);
+    });
+
+    test('apagar tudo e carregar exemplo removem as regras', () async {
+      await repo.addRecurring(
+          date: '2026-03-05', type: TxType.expense, amountCents: 100,
+          desc: 'x', cat: 'Outros', pay: payAccount);
+      await repo.clearAll();
+      expect((await repo.loadLedger()).recurrences, isEmpty);
+      await repo.addRecurring(
+          date: '2026-03-05', type: TxType.expense, amountCents: 100,
+          desc: 'x', cat: 'Outros', pay: payAccount);
+      await repo.resetToSeed();
+      expect((await repo.loadLedger()).recurrences, isEmpty);
+    });
+  });
+
+  test('migração v4 → v5 cria as recorrências e a coluna nova, sem perder dados', () async {
+    final old = AppDatabase(NativeDatabase.memory(setup: (raw) {
+      raw.execute('CREATE TABLE transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+          'date TEXT NOT NULL, type TEXT NOT NULL, amount_cents INTEGER NOT NULL, '
+          'description TEXT NOT NULL, category TEXT NOT NULL, pay TEXT NOT NULL, '
+          'installment_no INTEGER NOT NULL DEFAULT 1, installment_total INTEGER NOT NULL DEFAULT 1, '
+          'group_id TEXT, via_card TEXT)');
+      raw.execute('CREATE TABLE cards (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, '
+          'closing_day INTEGER, due_day INTEGER, color INTEGER NOT NULL DEFAULT 4285636850)');
+      raw.execute('CREATE TABLE settings (id INTEGER NOT NULL PRIMARY KEY, '
+          'open_balance_cents INTEGER NOT NULL DEFAULT 0, phrase_url TEXT, phrase_token TEXT, tracked_from TEXT)');
+      raw.execute('CREATE TABLE invoice_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+          'card_id TEXT NOT NULL, due_date TEXT NOT NULL, amount_cents INTEGER NOT NULL, '
+          "paid_date TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'acc')");
+      raw.execute("INSERT INTO transactions (date,type,amount_cents,description,category,pay) "
+          "VALUES ('2026-03-01','out',555,'Antigo','Outros','acc')");
+      raw.execute("INSERT INTO settings VALUES (1, 7000, NULL, NULL, '2026-01-01')");
+      raw.execute('PRAGMA user_version = 4');
+    }));
+    addTearDown(old.close);
+    final r = LedgerRepository(old, clock: () => DateTime(2026, 3, 20));
+    var l = await r.loadLedger();
+    expect(l.tx.single.amountCents, 555);
+    expect(l.tx.single.recurrenceId, isNull);
+    expect(l.openBalanceCents, 7000);
+    expect(l.recurrences, isEmpty);
+    await r.addRecurring(
+        date: '2026-02-10', type: TxType.expense, amountCents: 100,
+        desc: 'Novo', cat: 'Outros', pay: payAccount);
+    expect(await r.applyRecurrences(), 1);
+    l = await r.loadLedger();
+    expect(l.tx.length, 3);
+    expect(l.recurrences.single.desc, 'Novo');
+  });
 }

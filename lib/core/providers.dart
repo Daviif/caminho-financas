@@ -15,8 +15,12 @@ final databaseProvider = Provider<AppDatabase>((ref) => throw UnimplementedError
 final repositoryProvider =
     Provider<LedgerRepository>((ref) => LedgerRepository(ref.watch(databaseProvider)));
 
-final ledgerProvider = StreamProvider<Ledger>(
-    (ref) => ref.watch(repositoryProvider).watchLedger());
+final ledgerProvider = StreamProvider<Ledger>((ref) async* {
+  final repo = ref.watch(repositoryProvider);
+  // lança o que as regras recorrentes já devem antes de mostrar os números
+  await repo.applyRecurrences();
+  yield* repo.watchLedger();
+});
 
 /// Cliente HTTP único do app. Os testes trocam por um falso.
 final httpClientProvider = Provider<http.Client>((ref) {

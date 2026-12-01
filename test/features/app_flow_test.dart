@@ -1177,4 +1177,71 @@ void main() {
     await tapVisible(t, cat);
     expect(find.text('Aluguel'), findsWidgets);
   });
+
+  testWidgets('Repetir todo mês: lança agora, cria a regra e aparece em Lançamentos recorrentes', (t) async {
+    await pumpApp(t, location: '/add', seed: false, before: () async {
+      await repo.setOpenBalance(100000);
+    });
+    expect(find.byKey(const Key('repeatInfo')), findsNothing);
+    await typeAmount(t, '5');
+    await tapVisible(t, find.text('Casa'));
+    await tapVisible(t, find.byKey(const Key('repeatSwitch')));
+    expect(find.byKey(const Key('repeatInfo')), findsOneWidget);
+    await saveAndLeave(t);
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    expect(l.tx.length, 1);
+    expect(l.recurrences.length, 1);
+    expect(l.tx.single.recurrenceId, l.recurrences.single.id);
+
+    await openAiSheet(t, 'Lançamentos recorrentes');
+    final r = l.recurrences.single;
+    expect(find.byKey(Key('recAmount_${r.id}')), findsOneWidget);
+    expect(find.textContaining('Todo dia ${r.day}'), findsOneWidget);
+  });
+
+  testWidgets('Repetir some quando a compra é parcelada', (t) async {
+    await pumpApp(t, location: '/add', seed: false, before: () async {
+      await repo.addCard(name: 'Nubank', closingDay: 10, dueDay: 17);
+    });
+    await typeAmount(t, '9');
+    await tapVisible(t, find.byKey(const Key('method_credit')));
+    expect(find.byKey(const Key('repeatSwitch')), findsOneWidget);
+    await tapVisible(t, find.byKey(const Key('inst_3')));
+    expect(find.byKey(const Key('repeatSwitch')), findsNothing);
+  });
+
+  testWidgets('Recorrentes vazios mostram "Nenhum ainda" e dá para parar uma regra', (t) async {
+    await pumpApp(t, seed: false);
+    await openAiSheet(t, 'Lançamentos recorrentes');
+    expect(find.byKey(const Key('recEmpty')), findsOneWidget);
+    await t.tapAt(const Offset(10, 10)); // fecha a folha
+    await t.pumpAndSettle();
+
+    await t.runAsync(() => repo.addRecurring(
+        date: todayStr(), type: TxType.expense, amountCents: 3000,
+        desc: 'Academia', cat: 'Saúde', pay: payAccount));
+    await t.pumpAndSettle();
+    await openAiSheet(t, 'Lançamentos recorrentes');
+    final id = (await t.runAsync(() => repo.loadLedger()))!.recurrences.single.id;
+    await t.tap(find.byKey(Key('recStop_$id')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('recStopYes')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pumpAndSettle();
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    expect(l.recurrences, isEmpty);
+    expect(l.tx.length, 1); // o já lançado fica
+  });
+
+  testWidgets('Ao abrir o app, lança os meses que as regras já devem', (t) async {
+    final past = DateTime.now().subtract(const Duration(days: 70));
+    await pumpApp(t, seed: false, before: () async {
+      await repo.addRecurring(
+          date: '${past.year}-${past.month.toString().padLeft(2, '0')}-${past.day.toString().padLeft(2, '0')}', type: TxType.expense, amountCents: 1000,
+          desc: 'Antiga', cat: 'Outros', pay: payAccount);
+    });
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    expect(l.tx.length, greaterThanOrEqualTo(3)); // o de origem + os dois meses seguintes
+    expect(l.tx.every((x) => x.recurrenceId == l.recurrences.single.id), isTrue);
+  });
 }

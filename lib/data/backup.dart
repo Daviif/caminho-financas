@@ -6,7 +6,13 @@ import 'db.dart';
 
 /// Resumo do que um backup contém (mostrado antes de restaurar).
 class BackupSummary {
-  const BackupSummary({required this.transactions, required this.cards, required this.payments});
+  const BackupSummary({
+    required this.transactions,
+    required this.cards,
+    required this.payments,
+    this.recurrences = 0,
+  });
+  final int recurrences;
   final int transactions;
   final int cards;
   final int payments;
@@ -19,12 +25,13 @@ class BackupCodec {
   final AppDatabase _db;
 
   static const appId = 'caminho-financas';
-  static const formatVersion = 1;
+  static const formatVersion = 2;
 
   Future<String> export(DateTime now) async {
     final tx = await _db.select(_db.transactions).get();
     final cards = await _db.select(_db.cards).get();
     final pays = await _db.select(_db.invoicePayments).get();
+    final recs = await _db.select(_db.recurrences).get();
     final st = await (_db.select(_db.settings)..where((t) => t.id.equals(1))).getSingleOrNull();
     final data = <String, Object?>{
       'app': appId,
@@ -50,6 +57,22 @@ class BackupCodec {
             'installmentTotal': t.installmentTotal,
             'groupId': t.groupId,
             'viaCard': t.viaCard,
+            'recurrenceId': t.recurrenceId,
+          }
+      ],
+      'recurrences': [
+        for (final r in recs)
+          {
+            'id': r.id,
+            'type': r.type,
+            'amountCents': r.amountCents,
+            'description': r.description,
+            'category': r.category,
+            'pay': r.pay,
+            'viaCard': r.viaCard,
+            'day': r.day,
+            'startMonth': r.startMonth,
+            'lastMonth': r.lastMonth,
           }
       ],
       'payments': [
@@ -68,6 +91,7 @@ class BackupCodec {
   }
 
   static final _ymd = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+  static final _ym = RegExp(r'^\d{4}-\d{2}$');
 
   static Never _bad(String why) => throw FormatException('Backup inválido: $why');
 
@@ -161,6 +185,35 @@ class BackupCodec {
         installmentTotal: Value(total),
         groupId: Value(_strN(t, 'groupId', 'lançamento')),
         viaCard: Value(_strN(t, 'viaCard', 'lançamento')),
+        recurrenceId: Value(_intN(t, 'recurrenceId', 'lançamento', min: 1)),
+      ));
+    }
+
+    // Backups da versão 1 não têm recorrências.
+    final recs = <RecurrencesCompanion>[];
+    final recIds = <int>{};
+    for (final o in m['recurrences'] == null ? const <Object?>[] : _list(m['recurrences'], 'recurrences')) {
+      final r = _map(o, 'recorrência');
+      final id = _int(r, 'id', 'recorrência', min: 1);
+      if (!recIds.add(id)) _bad('recorrência repetida (id $id)');
+      final type = _str(r, 'type', 'recorrência');
+      if (type != 'in' && type != 'out') _bad('recorrência: tipo "$type" desconhecido');
+      final day = _int(r, 'day', 'recorrência', min: 1);
+      if (day > 31) _bad('recorrência: dia fora de 1 a 31');
+      final start = _str(r, 'startMonth', 'recorrência');
+      final last = _str(r, 'lastMonth', 'recorrência');
+      if (!_ym.hasMatch(start) || !_ym.hasMatch(last)) _bad('recorrência: mês fora do formato AAAA-MM');
+      recs.add(RecurrencesCompanion.insert(
+        id: Value(id),
+        type: type,
+        amountCents: _int(r, 'amountCents', 'recorrência'),
+        description: _str(r, 'description', 'recorrência'),
+        category: _str(r, 'category', 'recorrência'),
+        pay: _str(r, 'pay', 'recorrência'),
+        viaCard: Value(_strN(r, 'viaCard', 'recorrência')),
+        day: day,
+        startMonth: start,
+        lastMonth: last,
       ));
     }
 
@@ -186,6 +239,7 @@ class BackupCodec {
       cards: cards,
       tx: txs,
       payments: pays,
+      recurrences: recs,
       openBalanceCents: m['openBalanceCents'] is int ? m['openBalanceCents']! as int : 0,
       trackedFrom: tracked,
     );
@@ -193,8 +247,14 @@ class BackupCodec {
 
   BackupSummary summarize(String text) {
     final p = parse(text);
-    return BackupSummary(transactions: p.tx.length, cards: p.cards.length, payments: p.payments.length);
+    return _sum(p);
   }
+
+  BackupSummary _sum(_Parsed p) => BackupSummary(
+      transactions: p.tx.length,
+      cards: p.cards.length,
+      payments: p.payments.length,
+      recurrences: p.recurrences.length);
 
   /// Troca todos os dados pelos do backup, de uma vez só: se algo falhar, nada muda.
   Future<BackupSummary> restore(String text) async {
@@ -203,10 +263,12 @@ class BackupCodec {
       await _db.delete(_db.transactions).go();
       await _db.delete(_db.cards).go();
       await _db.delete(_db.invoicePayments).go();
+      await _db.delete(_db.recurrences).go();
       await _db.batch((b) {
         b.insertAll(_db.cards, p.cards);
         b.insertAll(_db.transactions, p.tx);
         b.insertAll(_db.invoicePayments, p.payments);
+        b.insertAll(_db.recurrences, p.recurrences);
       });
       // Mantém o servidor de IA configurado neste aparelho.
       final has = await (_db.select(_db.settings)..where((t) => t.id.equals(1))).getSingleOrNull();
@@ -220,7 +282,7 @@ class BackupCodec {
             openBalanceCents: Value(p.openBalanceCents), trackedFrom: Value(p.trackedFrom)));
       }
     });
-    return BackupSummary(transactions: p.tx.length, cards: p.cards.length, payments: p.payments.length);
+    return _sum(p);
   }
 
   /// Planilha dos lançamentos (abre no Excel/Numbers). Valores em reais com vírgula.
@@ -256,12 +318,14 @@ class _Parsed {
     required this.cards,
     required this.tx,
     required this.payments,
+    required this.recurrences,
     required this.openBalanceCents,
     required this.trackedFrom,
   });
   final List<CardsCompanion> cards;
   final List<TransactionsCompanion> tx;
   final List<InvoicePaymentsCompanion> payments;
+  final List<RecurrencesCompanion> recurrences;
   final int openBalanceCents;
   final String? trackedFrom;
 }

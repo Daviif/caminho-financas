@@ -16,6 +16,7 @@ import '../ai/ai_server_sheet.dart';
 import '../cards/card_detail.dart';
 import '../cards/card_form.dart';
 import '../cards/pay_invoice_sheet.dart';
+import '../recurring/recurring_sheet.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -62,6 +63,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             onSelected: (v) {
               if (v == 'ai') {
                 showAiServerSheet(context);
+              } else if (v == 'recurring') {
+                showRecurringSheet(context);
               } else if (v == 'backup') {
                 _exportBackup();
               } else if (v == 'restore') {
@@ -94,6 +97,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           ? 'Servidor de IA (desligado)'
                           : 'Servidor de IA (ligado)',
                       style: body(14))),
+              PopupMenuItem(value: 'recurring', child: Text('Lançamentos recorrentes', style: body(14))),
               PopupMenuItem(value: 'backup', child: Text('Fazer backup', style: body(14))),
               PopupMenuItem(value: 'restore', child: Text('Restaurar backup', style: body(14))),
               PopupMenuItem(value: 'csv', child: Text('Exportar planilha (CSV)', style: body(14))),

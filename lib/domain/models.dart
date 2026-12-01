@@ -30,6 +30,7 @@ class Tx {
     this.installmentTotal = 1,
     this.groupId,
     this.viaCard,
+    this.recurrenceId,
   });
 
   final int id;
@@ -49,6 +50,9 @@ class Tx {
   /// Débito feito com o cartão X: sai da conta na hora (pay = conta), mas guarda
   /// qual cartão foi usado.
   final String? viaCard;
+
+  /// Veio de um lançamento recorrente (a regra pode ter sido parada depois).
+  final int? recurrenceId;
 
   bool get isExpense => type == TxType.expense;
   bool get isInstallment => installmentTotal > 1;
@@ -184,4 +188,31 @@ String paymentLabel(Tx t, List<CardAccount> cards) {
     return c != null ? 'Débito · ${c.name}' : 'Débito';
   }
   return cards.where((c) => c.id == t.pay).firstOrNull?.name ?? 'Cartão';
+}
+
+/// Regra de um lançamento que se repete todo mês (aluguel, assinatura, salário).
+class Recurrence {
+  const Recurrence({
+    required this.id,
+    required this.type,
+    required this.amountCents,
+    required this.desc,
+    required this.cat,
+    required this.pay,
+    this.viaCard,
+    required this.day,
+    required this.startMonth,
+    required this.lastMonth,
+  });
+
+  final int id;
+  final TxType type;
+  final int amountCents;
+  final String desc;
+  final String cat;
+  final String pay; // 'acc' | 'cash' | id do cartão
+  final String? viaCard;
+  final int day; // 1–31
+  final String startMonth; // YYYY-MM
+  final String lastMonth; // YYYY-MM do último lançamento gerado
 }

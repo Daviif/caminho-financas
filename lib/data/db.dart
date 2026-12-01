@@ -17,6 +17,8 @@ class Transactions extends Table {
   TextColumn get groupId => text().nullable()();
   // Débito feito com um cartão: qual cartão (schema v4).
   TextColumn get viaCard => text().nullable()();
+  // Lançamento gerado por uma regra recorrente (schema v5).
+  IntColumn get recurrenceId => integer().nullable()();
 }
 
 @DataClassName('CardRow')
@@ -57,12 +59,28 @@ class InvoicePayments extends Table {
   TextColumn get source => text().withDefault(const Constant('acc'))();
 }
 
-@DriftDatabase(tables: [Transactions, Cards, Settings, InvoicePayments])
+/// Lançamento que se repete todo mês (schema v5). O app cria o lançamento de
+/// cada mês sozinho; `lastMonth` (YYYY-MM) é o último mês já gerado.
+@DataClassName('RecurrenceRow')
+class Recurrences extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get type => text()(); // 'in' | 'out'
+  IntColumn get amountCents => integer()();
+  TextColumn get description => text()();
+  TextColumn get category => text()();
+  TextColumn get pay => text()(); // 'acc' | 'cash' | id do cartão
+  TextColumn get viaCard => text().nullable()();
+  IntColumn get day => integer()(); // dia do mês, 1–31 (cai no último dia em meses curtos)
+  TextColumn get startMonth => text()(); // YYYY-MM do primeiro lançamento
+  TextColumn get lastMonth => text()(); // YYYY-MM do último gerado
+}
+
+@DriftDatabase(tables: [Transactions, Cards, Settings, InvoicePayments, Recurrences])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -83,6 +101,10 @@ class AppDatabase extends _$AppDatabase {
             await m.createTable(invoicePayments);
             await m.addColumn(transactions, transactions.viaCard);
             await m.addColumn(settings, settings.trackedFrom);
+          }
+          if (from < 5) {
+            await m.createTable(recurrences);
+            await m.addColumn(transactions, transactions.recurrenceId);
           }
         },
       );

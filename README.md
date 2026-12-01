@@ -24,6 +24,11 @@ rastreamento.
 - **Formas de pagamento:** crédito (vai para a fatura), débito (sai do saldo na hora, com ou sem o
   cartão usado) e dinheiro (conta no mês, sem mexer no saldo da conta).
 - **Compras parceladas** no crédito, de 2x a 24x, uma parcela por fatura.
+- **Lançamentos recorrentes:** ao lançar, ligue **Repetir todo mês** (aluguel, assinatura, salário). O app
+  lança o primeiro na hora e os próximos sozinhos, no mesmo dia (dia 31 cai no último dia dos meses curtos),
+  ao abrir ou voltar ao app; se ficar dias sem abrir, completa os meses que passaram. Quem lança no cartão
+  cai na fatura certa. Em `⋯ › Lançamentos recorrentes` dá para ver o próximo e parar; o que já foi lançado
+  fica. Um mês apagado à mão não volta.
 - **Backup e exportação** (menu `⋯`): *Fazer backup* gera um arquivo `.json` que você guarda em Arquivos, iCloud
   ou AirDrop; *Restaurar backup* troca tudo pelos dados do arquivo (valida antes, e se algo estiver errado nada
   muda). *Exportar planilha (CSV)* abre no Excel/Numbers. O backup **não** inclui o servidor de IA nem o token.

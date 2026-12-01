@@ -128,6 +128,17 @@ class $TransactionsTable extends Transactions
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _recurrenceIdMeta = const VerificationMeta(
+    'recurrenceId',
+  );
+  @override
+  late final GeneratedColumn<int> recurrenceId = GeneratedColumn<int>(
+    'recurrence_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -141,6 +152,7 @@ class $TransactionsTable extends Transactions
     installmentTotal,
     groupId,
     viaCard,
+    recurrenceId,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -241,6 +253,15 @@ class $TransactionsTable extends Transactions
         viaCard.isAcceptableOrUnknown(data['via_card']!, _viaCardMeta),
       );
     }
+    if (data.containsKey('recurrence_id')) {
+      context.handle(
+        _recurrenceIdMeta,
+        recurrenceId.isAcceptableOrUnknown(
+          data['recurrence_id']!,
+          _recurrenceIdMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -294,6 +315,10 @@ class $TransactionsTable extends Transactions
         DriftSqlType.string,
         data['${effectivePrefix}via_card'],
       ),
+      recurrenceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}recurrence_id'],
+      ),
     );
   }
 
@@ -315,6 +340,7 @@ class TxRow extends DataClass implements Insertable<TxRow> {
   final int installmentTotal;
   final String? groupId;
   final String? viaCard;
+  final int? recurrenceId;
   const TxRow({
     required this.id,
     required this.date,
@@ -327,6 +353,7 @@ class TxRow extends DataClass implements Insertable<TxRow> {
     required this.installmentTotal,
     this.groupId,
     this.viaCard,
+    this.recurrenceId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -345,6 +372,9 @@ class TxRow extends DataClass implements Insertable<TxRow> {
     }
     if (!nullToAbsent || viaCard != null) {
       map['via_card'] = Variable<String>(viaCard);
+    }
+    if (!nullToAbsent || recurrenceId != null) {
+      map['recurrence_id'] = Variable<int>(recurrenceId);
     }
     return map;
   }
@@ -366,6 +396,9 @@ class TxRow extends DataClass implements Insertable<TxRow> {
       viaCard: viaCard == null && nullToAbsent
           ? const Value.absent()
           : Value(viaCard),
+      recurrenceId: recurrenceId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(recurrenceId),
     );
   }
 
@@ -386,6 +419,7 @@ class TxRow extends DataClass implements Insertable<TxRow> {
       installmentTotal: serializer.fromJson<int>(json['installmentTotal']),
       groupId: serializer.fromJson<String?>(json['groupId']),
       viaCard: serializer.fromJson<String?>(json['viaCard']),
+      recurrenceId: serializer.fromJson<int?>(json['recurrenceId']),
     );
   }
   @override
@@ -403,6 +437,7 @@ class TxRow extends DataClass implements Insertable<TxRow> {
       'installmentTotal': serializer.toJson<int>(installmentTotal),
       'groupId': serializer.toJson<String?>(groupId),
       'viaCard': serializer.toJson<String?>(viaCard),
+      'recurrenceId': serializer.toJson<int?>(recurrenceId),
     };
   }
 
@@ -418,6 +453,7 @@ class TxRow extends DataClass implements Insertable<TxRow> {
     int? installmentTotal,
     Value<String?> groupId = const Value.absent(),
     Value<String?> viaCard = const Value.absent(),
+    Value<int?> recurrenceId = const Value.absent(),
   }) => TxRow(
     id: id ?? this.id,
     date: date ?? this.date,
@@ -430,6 +466,7 @@ class TxRow extends DataClass implements Insertable<TxRow> {
     installmentTotal: installmentTotal ?? this.installmentTotal,
     groupId: groupId.present ? groupId.value : this.groupId,
     viaCard: viaCard.present ? viaCard.value : this.viaCard,
+    recurrenceId: recurrenceId.present ? recurrenceId.value : this.recurrenceId,
   );
   TxRow copyWithCompanion(TransactionsCompanion data) {
     return TxRow(
@@ -452,6 +489,9 @@ class TxRow extends DataClass implements Insertable<TxRow> {
           : this.installmentTotal,
       groupId: data.groupId.present ? data.groupId.value : this.groupId,
       viaCard: data.viaCard.present ? data.viaCard.value : this.viaCard,
+      recurrenceId: data.recurrenceId.present
+          ? data.recurrenceId.value
+          : this.recurrenceId,
     );
   }
 
@@ -468,7 +508,8 @@ class TxRow extends DataClass implements Insertable<TxRow> {
           ..write('installmentNo: $installmentNo, ')
           ..write('installmentTotal: $installmentTotal, ')
           ..write('groupId: $groupId, ')
-          ..write('viaCard: $viaCard')
+          ..write('viaCard: $viaCard, ')
+          ..write('recurrenceId: $recurrenceId')
           ..write(')'))
         .toString();
   }
@@ -486,6 +527,7 @@ class TxRow extends DataClass implements Insertable<TxRow> {
     installmentTotal,
     groupId,
     viaCard,
+    recurrenceId,
   );
   @override
   bool operator ==(Object other) =>
@@ -501,7 +543,8 @@ class TxRow extends DataClass implements Insertable<TxRow> {
           other.installmentNo == this.installmentNo &&
           other.installmentTotal == this.installmentTotal &&
           other.groupId == this.groupId &&
-          other.viaCard == this.viaCard);
+          other.viaCard == this.viaCard &&
+          other.recurrenceId == this.recurrenceId);
 }
 
 class TransactionsCompanion extends UpdateCompanion<TxRow> {
@@ -516,6 +559,7 @@ class TransactionsCompanion extends UpdateCompanion<TxRow> {
   final Value<int> installmentTotal;
   final Value<String?> groupId;
   final Value<String?> viaCard;
+  final Value<int?> recurrenceId;
   const TransactionsCompanion({
     this.id = const Value.absent(),
     this.date = const Value.absent(),
@@ -528,6 +572,7 @@ class TransactionsCompanion extends UpdateCompanion<TxRow> {
     this.installmentTotal = const Value.absent(),
     this.groupId = const Value.absent(),
     this.viaCard = const Value.absent(),
+    this.recurrenceId = const Value.absent(),
   });
   TransactionsCompanion.insert({
     this.id = const Value.absent(),
@@ -541,6 +586,7 @@ class TransactionsCompanion extends UpdateCompanion<TxRow> {
     this.installmentTotal = const Value.absent(),
     this.groupId = const Value.absent(),
     this.viaCard = const Value.absent(),
+    this.recurrenceId = const Value.absent(),
   }) : date = Value(date),
        type = Value(type),
        amountCents = Value(amountCents),
@@ -559,6 +605,7 @@ class TransactionsCompanion extends UpdateCompanion<TxRow> {
     Expression<int>? installmentTotal,
     Expression<String>? groupId,
     Expression<String>? viaCard,
+    Expression<int>? recurrenceId,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -572,6 +619,7 @@ class TransactionsCompanion extends UpdateCompanion<TxRow> {
       if (installmentTotal != null) 'installment_total': installmentTotal,
       if (groupId != null) 'group_id': groupId,
       if (viaCard != null) 'via_card': viaCard,
+      if (recurrenceId != null) 'recurrence_id': recurrenceId,
     });
   }
 
@@ -587,6 +635,7 @@ class TransactionsCompanion extends UpdateCompanion<TxRow> {
     Value<int>? installmentTotal,
     Value<String?>? groupId,
     Value<String?>? viaCard,
+    Value<int?>? recurrenceId,
   }) {
     return TransactionsCompanion(
       id: id ?? this.id,
@@ -600,6 +649,7 @@ class TransactionsCompanion extends UpdateCompanion<TxRow> {
       installmentTotal: installmentTotal ?? this.installmentTotal,
       groupId: groupId ?? this.groupId,
       viaCard: viaCard ?? this.viaCard,
+      recurrenceId: recurrenceId ?? this.recurrenceId,
     );
   }
 
@@ -639,6 +689,9 @@ class TransactionsCompanion extends UpdateCompanion<TxRow> {
     if (viaCard.present) {
       map['via_card'] = Variable<String>(viaCard.value);
     }
+    if (recurrenceId.present) {
+      map['recurrence_id'] = Variable<int>(recurrenceId.value);
+    }
     return map;
   }
 
@@ -655,7 +708,8 @@ class TransactionsCompanion extends UpdateCompanion<TxRow> {
           ..write('installmentNo: $installmentNo, ')
           ..write('installmentTotal: $installmentTotal, ')
           ..write('groupId: $groupId, ')
-          ..write('viaCard: $viaCard')
+          ..write('viaCard: $viaCard, ')
+          ..write('recurrenceId: $recurrenceId')
           ..write(')'))
         .toString();
   }
@@ -1777,6 +1831,611 @@ class InvoicePaymentsCompanion extends UpdateCompanion<PaymentRow> {
   }
 }
 
+class $RecurrencesTable extends Recurrences
+    with TableInfo<$RecurrencesTable, RecurrenceRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RecurrencesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _typeMeta = const VerificationMeta('type');
+  @override
+  late final GeneratedColumn<String> type = GeneratedColumn<String>(
+    'type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _amountCentsMeta = const VerificationMeta(
+    'amountCents',
+  );
+  @override
+  late final GeneratedColumn<int> amountCents = GeneratedColumn<int>(
+    'amount_cents',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _descriptionMeta = const VerificationMeta(
+    'description',
+  );
+  @override
+  late final GeneratedColumn<String> description = GeneratedColumn<String>(
+    'description',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _categoryMeta = const VerificationMeta(
+    'category',
+  );
+  @override
+  late final GeneratedColumn<String> category = GeneratedColumn<String>(
+    'category',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _payMeta = const VerificationMeta('pay');
+  @override
+  late final GeneratedColumn<String> pay = GeneratedColumn<String>(
+    'pay',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _viaCardMeta = const VerificationMeta(
+    'viaCard',
+  );
+  @override
+  late final GeneratedColumn<String> viaCard = GeneratedColumn<String>(
+    'via_card',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _dayMeta = const VerificationMeta('day');
+  @override
+  late final GeneratedColumn<int> day = GeneratedColumn<int>(
+    'day',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _startMonthMeta = const VerificationMeta(
+    'startMonth',
+  );
+  @override
+  late final GeneratedColumn<String> startMonth = GeneratedColumn<String>(
+    'start_month',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lastMonthMeta = const VerificationMeta(
+    'lastMonth',
+  );
+  @override
+  late final GeneratedColumn<String> lastMonth = GeneratedColumn<String>(
+    'last_month',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    type,
+    amountCents,
+    description,
+    category,
+    pay,
+    viaCard,
+    day,
+    startMonth,
+    lastMonth,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'recurrences';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<RecurrenceRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('type')) {
+      context.handle(
+        _typeMeta,
+        type.isAcceptableOrUnknown(data['type']!, _typeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_typeMeta);
+    }
+    if (data.containsKey('amount_cents')) {
+      context.handle(
+        _amountCentsMeta,
+        amountCents.isAcceptableOrUnknown(
+          data['amount_cents']!,
+          _amountCentsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_amountCentsMeta);
+    }
+    if (data.containsKey('description')) {
+      context.handle(
+        _descriptionMeta,
+        description.isAcceptableOrUnknown(
+          data['description']!,
+          _descriptionMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_descriptionMeta);
+    }
+    if (data.containsKey('category')) {
+      context.handle(
+        _categoryMeta,
+        category.isAcceptableOrUnknown(data['category']!, _categoryMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_categoryMeta);
+    }
+    if (data.containsKey('pay')) {
+      context.handle(
+        _payMeta,
+        pay.isAcceptableOrUnknown(data['pay']!, _payMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_payMeta);
+    }
+    if (data.containsKey('via_card')) {
+      context.handle(
+        _viaCardMeta,
+        viaCard.isAcceptableOrUnknown(data['via_card']!, _viaCardMeta),
+      );
+    }
+    if (data.containsKey('day')) {
+      context.handle(
+        _dayMeta,
+        day.isAcceptableOrUnknown(data['day']!, _dayMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_dayMeta);
+    }
+    if (data.containsKey('start_month')) {
+      context.handle(
+        _startMonthMeta,
+        startMonth.isAcceptableOrUnknown(data['start_month']!, _startMonthMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_startMonthMeta);
+    }
+    if (data.containsKey('last_month')) {
+      context.handle(
+        _lastMonthMeta,
+        lastMonth.isAcceptableOrUnknown(data['last_month']!, _lastMonthMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_lastMonthMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  RecurrenceRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return RecurrenceRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      type: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}type'],
+      )!,
+      amountCents: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}amount_cents'],
+      )!,
+      description: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}description'],
+      )!,
+      category: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}category'],
+      )!,
+      pay: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pay'],
+      )!,
+      viaCard: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}via_card'],
+      ),
+      day: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}day'],
+      )!,
+      startMonth: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}start_month'],
+      )!,
+      lastMonth: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_month'],
+      )!,
+    );
+  }
+
+  @override
+  $RecurrencesTable createAlias(String alias) {
+    return $RecurrencesTable(attachedDatabase, alias);
+  }
+}
+
+class RecurrenceRow extends DataClass implements Insertable<RecurrenceRow> {
+  final int id;
+  final String type;
+  final int amountCents;
+  final String description;
+  final String category;
+  final String pay;
+  final String? viaCard;
+  final int day;
+  final String startMonth;
+  final String lastMonth;
+  const RecurrenceRow({
+    required this.id,
+    required this.type,
+    required this.amountCents,
+    required this.description,
+    required this.category,
+    required this.pay,
+    this.viaCard,
+    required this.day,
+    required this.startMonth,
+    required this.lastMonth,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['type'] = Variable<String>(type);
+    map['amount_cents'] = Variable<int>(amountCents);
+    map['description'] = Variable<String>(description);
+    map['category'] = Variable<String>(category);
+    map['pay'] = Variable<String>(pay);
+    if (!nullToAbsent || viaCard != null) {
+      map['via_card'] = Variable<String>(viaCard);
+    }
+    map['day'] = Variable<int>(day);
+    map['start_month'] = Variable<String>(startMonth);
+    map['last_month'] = Variable<String>(lastMonth);
+    return map;
+  }
+
+  RecurrencesCompanion toCompanion(bool nullToAbsent) {
+    return RecurrencesCompanion(
+      id: Value(id),
+      type: Value(type),
+      amountCents: Value(amountCents),
+      description: Value(description),
+      category: Value(category),
+      pay: Value(pay),
+      viaCard: viaCard == null && nullToAbsent
+          ? const Value.absent()
+          : Value(viaCard),
+      day: Value(day),
+      startMonth: Value(startMonth),
+      lastMonth: Value(lastMonth),
+    );
+  }
+
+  factory RecurrenceRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return RecurrenceRow(
+      id: serializer.fromJson<int>(json['id']),
+      type: serializer.fromJson<String>(json['type']),
+      amountCents: serializer.fromJson<int>(json['amountCents']),
+      description: serializer.fromJson<String>(json['description']),
+      category: serializer.fromJson<String>(json['category']),
+      pay: serializer.fromJson<String>(json['pay']),
+      viaCard: serializer.fromJson<String?>(json['viaCard']),
+      day: serializer.fromJson<int>(json['day']),
+      startMonth: serializer.fromJson<String>(json['startMonth']),
+      lastMonth: serializer.fromJson<String>(json['lastMonth']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'type': serializer.toJson<String>(type),
+      'amountCents': serializer.toJson<int>(amountCents),
+      'description': serializer.toJson<String>(description),
+      'category': serializer.toJson<String>(category),
+      'pay': serializer.toJson<String>(pay),
+      'viaCard': serializer.toJson<String?>(viaCard),
+      'day': serializer.toJson<int>(day),
+      'startMonth': serializer.toJson<String>(startMonth),
+      'lastMonth': serializer.toJson<String>(lastMonth),
+    };
+  }
+
+  RecurrenceRow copyWith({
+    int? id,
+    String? type,
+    int? amountCents,
+    String? description,
+    String? category,
+    String? pay,
+    Value<String?> viaCard = const Value.absent(),
+    int? day,
+    String? startMonth,
+    String? lastMonth,
+  }) => RecurrenceRow(
+    id: id ?? this.id,
+    type: type ?? this.type,
+    amountCents: amountCents ?? this.amountCents,
+    description: description ?? this.description,
+    category: category ?? this.category,
+    pay: pay ?? this.pay,
+    viaCard: viaCard.present ? viaCard.value : this.viaCard,
+    day: day ?? this.day,
+    startMonth: startMonth ?? this.startMonth,
+    lastMonth: lastMonth ?? this.lastMonth,
+  );
+  RecurrenceRow copyWithCompanion(RecurrencesCompanion data) {
+    return RecurrenceRow(
+      id: data.id.present ? data.id.value : this.id,
+      type: data.type.present ? data.type.value : this.type,
+      amountCents: data.amountCents.present
+          ? data.amountCents.value
+          : this.amountCents,
+      description: data.description.present
+          ? data.description.value
+          : this.description,
+      category: data.category.present ? data.category.value : this.category,
+      pay: data.pay.present ? data.pay.value : this.pay,
+      viaCard: data.viaCard.present ? data.viaCard.value : this.viaCard,
+      day: data.day.present ? data.day.value : this.day,
+      startMonth: data.startMonth.present
+          ? data.startMonth.value
+          : this.startMonth,
+      lastMonth: data.lastMonth.present ? data.lastMonth.value : this.lastMonth,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RecurrenceRow(')
+          ..write('id: $id, ')
+          ..write('type: $type, ')
+          ..write('amountCents: $amountCents, ')
+          ..write('description: $description, ')
+          ..write('category: $category, ')
+          ..write('pay: $pay, ')
+          ..write('viaCard: $viaCard, ')
+          ..write('day: $day, ')
+          ..write('startMonth: $startMonth, ')
+          ..write('lastMonth: $lastMonth')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    type,
+    amountCents,
+    description,
+    category,
+    pay,
+    viaCard,
+    day,
+    startMonth,
+    lastMonth,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is RecurrenceRow &&
+          other.id == this.id &&
+          other.type == this.type &&
+          other.amountCents == this.amountCents &&
+          other.description == this.description &&
+          other.category == this.category &&
+          other.pay == this.pay &&
+          other.viaCard == this.viaCard &&
+          other.day == this.day &&
+          other.startMonth == this.startMonth &&
+          other.lastMonth == this.lastMonth);
+}
+
+class RecurrencesCompanion extends UpdateCompanion<RecurrenceRow> {
+  final Value<int> id;
+  final Value<String> type;
+  final Value<int> amountCents;
+  final Value<String> description;
+  final Value<String> category;
+  final Value<String> pay;
+  final Value<String?> viaCard;
+  final Value<int> day;
+  final Value<String> startMonth;
+  final Value<String> lastMonth;
+  const RecurrencesCompanion({
+    this.id = const Value.absent(),
+    this.type = const Value.absent(),
+    this.amountCents = const Value.absent(),
+    this.description = const Value.absent(),
+    this.category = const Value.absent(),
+    this.pay = const Value.absent(),
+    this.viaCard = const Value.absent(),
+    this.day = const Value.absent(),
+    this.startMonth = const Value.absent(),
+    this.lastMonth = const Value.absent(),
+  });
+  RecurrencesCompanion.insert({
+    this.id = const Value.absent(),
+    required String type,
+    required int amountCents,
+    required String description,
+    required String category,
+    required String pay,
+    this.viaCard = const Value.absent(),
+    required int day,
+    required String startMonth,
+    required String lastMonth,
+  }) : type = Value(type),
+       amountCents = Value(amountCents),
+       description = Value(description),
+       category = Value(category),
+       pay = Value(pay),
+       day = Value(day),
+       startMonth = Value(startMonth),
+       lastMonth = Value(lastMonth);
+  static Insertable<RecurrenceRow> custom({
+    Expression<int>? id,
+    Expression<String>? type,
+    Expression<int>? amountCents,
+    Expression<String>? description,
+    Expression<String>? category,
+    Expression<String>? pay,
+    Expression<String>? viaCard,
+    Expression<int>? day,
+    Expression<String>? startMonth,
+    Expression<String>? lastMonth,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (type != null) 'type': type,
+      if (amountCents != null) 'amount_cents': amountCents,
+      if (description != null) 'description': description,
+      if (category != null) 'category': category,
+      if (pay != null) 'pay': pay,
+      if (viaCard != null) 'via_card': viaCard,
+      if (day != null) 'day': day,
+      if (startMonth != null) 'start_month': startMonth,
+      if (lastMonth != null) 'last_month': lastMonth,
+    });
+  }
+
+  RecurrencesCompanion copyWith({
+    Value<int>? id,
+    Value<String>? type,
+    Value<int>? amountCents,
+    Value<String>? description,
+    Value<String>? category,
+    Value<String>? pay,
+    Value<String?>? viaCard,
+    Value<int>? day,
+    Value<String>? startMonth,
+    Value<String>? lastMonth,
+  }) {
+    return RecurrencesCompanion(
+      id: id ?? this.id,
+      type: type ?? this.type,
+      amountCents: amountCents ?? this.amountCents,
+      description: description ?? this.description,
+      category: category ?? this.category,
+      pay: pay ?? this.pay,
+      viaCard: viaCard ?? this.viaCard,
+      day: day ?? this.day,
+      startMonth: startMonth ?? this.startMonth,
+      lastMonth: lastMonth ?? this.lastMonth,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (type.present) {
+      map['type'] = Variable<String>(type.value);
+    }
+    if (amountCents.present) {
+      map['amount_cents'] = Variable<int>(amountCents.value);
+    }
+    if (description.present) {
+      map['description'] = Variable<String>(description.value);
+    }
+    if (category.present) {
+      map['category'] = Variable<String>(category.value);
+    }
+    if (pay.present) {
+      map['pay'] = Variable<String>(pay.value);
+    }
+    if (viaCard.present) {
+      map['via_card'] = Variable<String>(viaCard.value);
+    }
+    if (day.present) {
+      map['day'] = Variable<int>(day.value);
+    }
+    if (startMonth.present) {
+      map['start_month'] = Variable<String>(startMonth.value);
+    }
+    if (lastMonth.present) {
+      map['last_month'] = Variable<String>(lastMonth.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RecurrencesCompanion(')
+          ..write('id: $id, ')
+          ..write('type: $type, ')
+          ..write('amountCents: $amountCents, ')
+          ..write('description: $description, ')
+          ..write('category: $category, ')
+          ..write('pay: $pay, ')
+          ..write('viaCard: $viaCard, ')
+          ..write('day: $day, ')
+          ..write('startMonth: $startMonth, ')
+          ..write('lastMonth: $lastMonth')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -1786,6 +2445,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $InvoicePaymentsTable invoicePayments = $InvoicePaymentsTable(
     this,
   );
+  late final $RecurrencesTable recurrences = $RecurrencesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -1795,6 +2455,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     cards,
     settings,
     invoicePayments,
+    recurrences,
   ];
 }
 
@@ -1811,6 +2472,7 @@ typedef $$TransactionsTableCreateCompanionBuilder =
       Value<int> installmentTotal,
       Value<String?> groupId,
       Value<String?> viaCard,
+      Value<int?> recurrenceId,
     });
 typedef $$TransactionsTableUpdateCompanionBuilder =
     TransactionsCompanion Function({
@@ -1825,6 +2487,7 @@ typedef $$TransactionsTableUpdateCompanionBuilder =
       Value<int> installmentTotal,
       Value<String?> groupId,
       Value<String?> viaCard,
+      Value<int?> recurrenceId,
     });
 
 class $$TransactionsTableFilterComposer
@@ -1888,6 +2551,11 @@ class $$TransactionsTableFilterComposer
 
   ColumnFilters<String> get viaCard => $composableBuilder(
     column: $table.viaCard,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get recurrenceId => $composableBuilder(
+    column: $table.recurrenceId,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -1955,6 +2623,11 @@ class $$TransactionsTableOrderingComposer
     column: $table.viaCard,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get recurrenceId => $composableBuilder(
+    column: $table.recurrenceId,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$TransactionsTableAnnotationComposer
@@ -2006,6 +2679,11 @@ class $$TransactionsTableAnnotationComposer
 
   GeneratedColumn<String> get viaCard =>
       $composableBuilder(column: $table.viaCard, builder: (column) => column);
+
+  GeneratedColumn<int> get recurrenceId => $composableBuilder(
+    column: $table.recurrenceId,
+    builder: (column) => column,
+  );
 }
 
 class $$TransactionsTableTableManager
@@ -2047,6 +2725,7 @@ class $$TransactionsTableTableManager
                 Value<int> installmentTotal = const Value.absent(),
                 Value<String?> groupId = const Value.absent(),
                 Value<String?> viaCard = const Value.absent(),
+                Value<int?> recurrenceId = const Value.absent(),
               }) => TransactionsCompanion(
                 id: id,
                 date: date,
@@ -2059,6 +2738,7 @@ class $$TransactionsTableTableManager
                 installmentTotal: installmentTotal,
                 groupId: groupId,
                 viaCard: viaCard,
+                recurrenceId: recurrenceId,
               ),
           createCompanionCallback:
               ({
@@ -2073,6 +2753,7 @@ class $$TransactionsTableTableManager
                 Value<int> installmentTotal = const Value.absent(),
                 Value<String?> groupId = const Value.absent(),
                 Value<String?> viaCard = const Value.absent(),
+                Value<int?> recurrenceId = const Value.absent(),
               }) => TransactionsCompanion.insert(
                 id: id,
                 date: date,
@@ -2085,6 +2766,7 @@ class $$TransactionsTableTableManager
                 installmentTotal: installmentTotal,
                 groupId: groupId,
                 viaCard: viaCard,
+                recurrenceId: recurrenceId,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -2749,6 +3431,310 @@ typedef $$InvoicePaymentsTableProcessedTableManager =
       PaymentRow,
       PrefetchHooks Function()
     >;
+typedef $$RecurrencesTableCreateCompanionBuilder =
+    RecurrencesCompanion Function({
+      Value<int> id,
+      required String type,
+      required int amountCents,
+      required String description,
+      required String category,
+      required String pay,
+      Value<String?> viaCard,
+      required int day,
+      required String startMonth,
+      required String lastMonth,
+    });
+typedef $$RecurrencesTableUpdateCompanionBuilder =
+    RecurrencesCompanion Function({
+      Value<int> id,
+      Value<String> type,
+      Value<int> amountCents,
+      Value<String> description,
+      Value<String> category,
+      Value<String> pay,
+      Value<String?> viaCard,
+      Value<int> day,
+      Value<String> startMonth,
+      Value<String> lastMonth,
+    });
+
+class $$RecurrencesTableFilterComposer
+    extends Composer<_$AppDatabase, $RecurrencesTable> {
+  $$RecurrencesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get type => $composableBuilder(
+    column: $table.type,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get amountCents => $composableBuilder(
+    column: $table.amountCents,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pay => $composableBuilder(
+    column: $table.pay,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get viaCard => $composableBuilder(
+    column: $table.viaCard,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get day => $composableBuilder(
+    column: $table.day,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get startMonth => $composableBuilder(
+    column: $table.startMonth,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastMonth => $composableBuilder(
+    column: $table.lastMonth,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$RecurrencesTableOrderingComposer
+    extends Composer<_$AppDatabase, $RecurrencesTable> {
+  $$RecurrencesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get type => $composableBuilder(
+    column: $table.type,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get amountCents => $composableBuilder(
+    column: $table.amountCents,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get pay => $composableBuilder(
+    column: $table.pay,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get viaCard => $composableBuilder(
+    column: $table.viaCard,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get day => $composableBuilder(
+    column: $table.day,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get startMonth => $composableBuilder(
+    column: $table.startMonth,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lastMonth => $composableBuilder(
+    column: $table.lastMonth,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$RecurrencesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $RecurrencesTable> {
+  $$RecurrencesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get type =>
+      $composableBuilder(column: $table.type, builder: (column) => column);
+
+  GeneratedColumn<int> get amountCents => $composableBuilder(
+    column: $table.amountCents,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get category =>
+      $composableBuilder(column: $table.category, builder: (column) => column);
+
+  GeneratedColumn<String> get pay =>
+      $composableBuilder(column: $table.pay, builder: (column) => column);
+
+  GeneratedColumn<String> get viaCard =>
+      $composableBuilder(column: $table.viaCard, builder: (column) => column);
+
+  GeneratedColumn<int> get day =>
+      $composableBuilder(column: $table.day, builder: (column) => column);
+
+  GeneratedColumn<String> get startMonth => $composableBuilder(
+    column: $table.startMonth,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get lastMonth =>
+      $composableBuilder(column: $table.lastMonth, builder: (column) => column);
+}
+
+class $$RecurrencesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $RecurrencesTable,
+          RecurrenceRow,
+          $$RecurrencesTableFilterComposer,
+          $$RecurrencesTableOrderingComposer,
+          $$RecurrencesTableAnnotationComposer,
+          $$RecurrencesTableCreateCompanionBuilder,
+          $$RecurrencesTableUpdateCompanionBuilder,
+          (
+            RecurrenceRow,
+            BaseReferences<_$AppDatabase, $RecurrencesTable, RecurrenceRow>,
+          ),
+          RecurrenceRow,
+          PrefetchHooks Function()
+        > {
+  $$RecurrencesTableTableManager(_$AppDatabase db, $RecurrencesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$RecurrencesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$RecurrencesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$RecurrencesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> type = const Value.absent(),
+                Value<int> amountCents = const Value.absent(),
+                Value<String> description = const Value.absent(),
+                Value<String> category = const Value.absent(),
+                Value<String> pay = const Value.absent(),
+                Value<String?> viaCard = const Value.absent(),
+                Value<int> day = const Value.absent(),
+                Value<String> startMonth = const Value.absent(),
+                Value<String> lastMonth = const Value.absent(),
+              }) => RecurrencesCompanion(
+                id: id,
+                type: type,
+                amountCents: amountCents,
+                description: description,
+                category: category,
+                pay: pay,
+                viaCard: viaCard,
+                day: day,
+                startMonth: startMonth,
+                lastMonth: lastMonth,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String type,
+                required int amountCents,
+                required String description,
+                required String category,
+                required String pay,
+                Value<String?> viaCard = const Value.absent(),
+                required int day,
+                required String startMonth,
+                required String lastMonth,
+              }) => RecurrencesCompanion.insert(
+                id: id,
+                type: type,
+                amountCents: amountCents,
+                description: description,
+                category: category,
+                pay: pay,
+                viaCard: viaCard,
+                day: day,
+                startMonth: startMonth,
+                lastMonth: lastMonth,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$RecurrencesTable, RecurrenceRow>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $RecurrencesTable,
+                    RecurrenceRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$RecurrencesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $RecurrencesTable,
+      RecurrenceRow,
+      $$RecurrencesTableFilterComposer,
+      $$RecurrencesTableOrderingComposer,
+      $$RecurrencesTableAnnotationComposer,
+      $$RecurrencesTableCreateCompanionBuilder,
+      $$RecurrencesTableUpdateCompanionBuilder,
+      (
+        RecurrenceRow,
+        BaseReferences<_$AppDatabase, $RecurrencesTable, RecurrenceRow>,
+      ),
+      RecurrenceRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -2761,4 +3747,6 @@ class $AppDatabaseManager {
       $$SettingsTableTableManager(_db, _db.settings);
   $$InvoicePaymentsTableTableManager get invoicePayments =>
       $$InvoicePaymentsTableTableManager(_db, _db.invoicePayments);
+  $$RecurrencesTableTableManager get recurrences =>
+      $$RecurrencesTableTableManager(_db, _db.recurrences);
 }

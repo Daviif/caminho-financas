@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'core/providers.dart';
 
 import 'core/theme.dart';
 import 'core/widget_sync.dart';
@@ -59,8 +61,29 @@ class CaminhoApp extends StatefulWidget {
   State<CaminhoApp> createState() => _CaminhoAppState();
 }
 
-class _CaminhoAppState extends State<CaminhoApp> {
+class _CaminhoAppState extends State<CaminhoApp> with WidgetsBindingObserver {
   late final GoRouter _router = buildRouter(initialLocation: widget.initialLocation);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// O app pode ficar dias aberto em segundo plano: ao voltar, lança o que
+  /// as regras recorrentes já devem.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    final c = ProviderScope.containerOf(context, listen: false);
+    c.read(repositoryProvider).applyRecurrences().ignore();
+  }
 
   @override
   Widget build(BuildContext context) => MaterialApp.router(

@@ -107,6 +107,7 @@ class Ledger {
     this.ai,
     this.payments = const [],
     this.trackedFrom,
+    this.recurrences = const [],
   });
 
   final List<Tx> tx;
@@ -121,6 +122,9 @@ class Ledger {
 
   /// Faturas que vencem antes desta data (YYYY-MM-DD) não são acompanhadas.
   final String? trackedFrom;
+
+  /// Lançamentos que se repetem todo mês.
+  final List<Recurrence> recurrences;
 
   /// Data em que o lançamento pesa no seu bolso. Compra no cartão pesa no
   /// vencimento da fatura em que cai (ex.: compra de 25/07 → fatura que vence
