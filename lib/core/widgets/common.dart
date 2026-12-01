@@ -159,3 +159,39 @@ extension LedgerX on Ledger {
     return l.take(n).toList();
   }
 }
+
+/// Símbolo da marca: um caminho com dois pontos (o mesmo do ícone do app).
+class BrandMark extends StatelessWidget {
+  const BrandMark({super.key, this.size = 24});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+      child: CustomPaint(size: Size.square(size), painter: _BrandMarkPainter()));
+}
+
+class _BrandMarkPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final k = size.width / 24;
+    Offset o(double x, double y) => Offset(x * k, y * k);
+    final path = Path()
+      ..moveTo(4 * k, 20 * k)
+      ..cubicTo(10 * k, 20 * k, 6 * k, 13 * k, 12 * k, 13 * k)
+      ..cubicTo(18 * k, 13 * k, 14 * k, 6 * k, 20 * k, 6 * k);
+    canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.2 * k
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..color = AppColors.accent);
+    final dot = Paint()..color = AppColors.accent;
+    canvas.drawCircle(o(4, 20), 1.7 * k, dot);
+    canvas.drawCircle(o(20, 6), 1.7 * k, dot);
+  }
+
+  @override
+  bool shouldRepaint(_BrandMarkPainter o) => false;
+}

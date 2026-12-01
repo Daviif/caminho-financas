@@ -47,7 +47,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       children: [
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           Row(children: [
-            const Icon(Icons.timeline, color: AppColors.accent, size: 22),
+            const BrandMark(size: 24),
             const SizedBox(width: 8),
             Text('Caminho', style: display(18)),
           ]),
