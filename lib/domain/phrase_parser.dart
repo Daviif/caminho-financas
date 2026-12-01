@@ -12,6 +12,7 @@ class ParsedPhrase {
     required this.date,
     required this.desc,
     this.installments = 1,
+    this.viaCard,
   });
   final TxType type;
   final int amountCents;
@@ -20,6 +21,7 @@ class ParsedPhrase {
   final String date;
   final String desc;
   final int installments; // 1 = à vista
+  final String? viaCard; // débito feito com este cartão
 }
 
 /// Interface para trocar a implementação (regras → IA) sem tocar na UI.
@@ -89,12 +91,27 @@ class RulePhraseParser implements PhraseParser {
       }
     }
 
-    var pay = payAccount;
+    // Forma de pagamento. Cartão citado pelo nome (ou "cartão"/"crédito" soltos).
+    String? cardId;
     for (final c in cards) {
-      if (t.contains(c.name.toLowerCase())) pay = c.id;
+      if (t.contains(c.name.toLowerCase())) cardId = c.id;
     }
-    if (pay == payAccount && RegExp(r'cart[aã]o').hasMatch(t) && cards.isNotEmpty) {
-      pay = cards.first.id;
+    final mentionsCard = RegExp(r'cart[aã]o|cr[eé]dito').hasMatch(t);
+    if (cardId == null && mentionsCard && cards.isNotEmpty) cardId = cards.first.id;
+    final isDebit = RegExp(r'd[eé]bito').hasMatch(t);
+    final isCash = RegExp(r'dinheiro|esp[eé]cie|em m[aã]os').hasMatch(t);
+
+    var pay = payAccount;
+    String? viaCard;
+    if (type == TxType.expense) {
+      if (isCash) {
+        pay = payCash;
+      } else if (isDebit) {
+        pay = payAccount; // débito sai da conta; guarda o cartão, se citado
+        viaCard = cardId;
+      } else if (cardId != null) {
+        pay = cardId; // crédito
+      }
     }
 
     var date = ymd(_clock());
@@ -116,14 +133,14 @@ class RulePhraseParser implements PhraseParser {
     desc = desc.replaceAll(RegExp(r'(no|na|do|da)?\s*cart[aã]o\s*\w*'), ' ');
     desc = desc
         .replaceAll(
-            RegExp(r'\b(gastei|paguei|comprei|recebi|ganhei|parcelado|parcelada|com|em|no|na|de|do|da|um|uma|o|a|por|pra|para|e)\b'),
+            RegExp(r'\b(gastei|paguei|comprei|recebi|ganhei|parcelado|parcelada|d[eé]bito|cr[eé]dito|dinheiro|com|em|no|na|de|do|da|um|uma|o|a|por|pra|para|e)\b'),
             ' ')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     desc = desc.isEmpty ? cat : desc[0].toUpperCase() + desc.substring(1);
 
     // Só compra no cartão pode ser parcelada.
-    if (type == TxType.income || pay == payAccount) installments = 1;
+    if (type == TxType.income || pay == payAccount || pay == payCash) installments = 1;
     return ParsedPhrase(
         type: type,
         amountCents: cents,
@@ -131,6 +148,7 @@ class RulePhraseParser implements PhraseParser {
         pay: pay,
         date: date,
         desc: desc,
-        installments: installments);
+        installments: installments,
+        viaCard: viaCard);
   }
 }

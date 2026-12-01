@@ -18,6 +18,11 @@ rastreamento.
   por categoria e lista com as compras de cada uma.
 - **Seus cartões:** você cadastra os seus, com dia de **fechamento** e de
   **vencimento**. A fatura é calculada por ciclo.
+- **Pagar a fatura (dar baixa):** inteira ou parcial, pela conta ou com dinheiro. O Início lista as
+  **faturas a pagar** de todos os cartões e diz se estão *vencendo*, *vencem hoje*, *venceram* ou já foram
+  pagas. É possível desfazer um pagamento.
+- **Formas de pagamento:** crédito (vai para a fatura), débito (sai do saldo na hora, com ou sem o
+  cartão usado) e dinheiro (conta no mês, sem mexer no saldo da conta).
 - **Compras parceladas** no crédito, de 2x a 24x, uma parcela por fatura.
 - **Frase por IA (opcional):** um backend próprio chama a Claude API; sem ele, o
   app usa regras locais e funciona offline do mesmo jeito.
@@ -35,6 +40,9 @@ rastreamento.
   Gastos, totais e calendário; a data da compra continua visível nos detalhes.
 - **Débito** (pagamento pela conta) sai do saldo na hora e conta no mês da compra.
   **Crédito**, até em 1x, conta no mês do vencimento da fatura em que cai.
+- **Pagar a fatura não é um gasto novo** (a compra já contou): só tira dinheiro da conta. Faturas que vencem
+  antes de você começar a usar o acompanhamento não viram "atrasadas".
+- **Dinheiro** não mexe no saldo da conta.
 - Parcelas: os centavos que sobram da divisão vão para a primeira parcela.
 
 ## Estrutura

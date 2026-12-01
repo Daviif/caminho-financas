@@ -27,6 +27,16 @@ class LedgerRepository {
         installmentNo: r.installmentNo,
         installmentTotal: r.installmentTotal,
         groupId: r.groupId,
+        viaCard: r.viaCard,
+      );
+
+  InvoicePayment _pay(PaymentRow r) => InvoicePayment(
+        id: r.id,
+        cardId: r.cardId,
+        dueDate: r.dueDate,
+        amountCents: r.amountCents,
+        paidDate: r.paidDate,
+        source: r.source,
       );
 
   CardAccount _card(CardRow r) => CardAccount(
@@ -43,13 +53,14 @@ class LedgerRepository {
       ..orderBy([(t) => OrderingTerm.asc(t.date), (t) => OrderingTerm.asc(t.id)]);
     final cardQ = _db.select(_db.cards)..orderBy([(c) => OrderingTerm.asc(c.id)]);
     final setQ = _db.select(_db.settings);
-    return _combine(txQ.watch(), cardQ.watch(), setQ.watch());
+    final payQ = _db.select(_db.invoicePayments);
+    return _combine(txQ.watch(), cardQ.watch(), setQ.watch(), payQ.watch());
   }
 
   Stream<Ledger> _combine(Stream<List<TxRow>> a, Stream<List<CardRow>> b,
-      Stream<List<SettingsRow>> c) async* {
+      Stream<List<SettingsRow>> c, Stream<List<PaymentRow>> d) async* {
     // Reconsulta tudo a cada mudança: os volumes são pequenos.
-    await for (final _ in _merge([a, b, c])) {
+    await for (final _ in _merge([a, b, c, d])) {
       yield await loadLedger();
     }
   }
@@ -78,12 +89,26 @@ class LedgerRepository {
         .get();
     final cards =
         await (_db.select(_db.cards)..orderBy([(c) => OrderingTerm.asc(c.id)])).get();
+    final pays = await (_db.select(_db.invoicePayments)
+          ..orderBy([(t) => OrderingTerm.asc(t.paidDate), (t) => OrderingTerm.asc(t.id)]))
+        .get();
     final s = await (_db.select(_db.settings)..where((t) => t.id.equals(1))).getSingleOrNull();
+    // Na primeira vez (instalação nova ou atualização), começa a acompanhar as
+    // faturas a partir de hoje: as que já venceram antes não viram "atrasadas".
+    var tracked = s?.trackedFrom;
+    if (tracked == null) {
+      final n = _clock();
+      tracked = '${n.year}-${n.month.toString().padLeft(2, '0')}-${n.day.toString().padLeft(2, '0')}';
+      await _db.into(_db.settings).insertOnConflictUpdate(
+          SettingsCompanion(id: const Value(1), trackedFrom: Value(tracked)));
+    }
     return Ledger(
       tx: txs.map(_tx).toList(),
       cards: cards.map(_card).toList(),
       openBalanceCents: s?.openBalanceCents ?? 0,
       ai: _ai(s),
+      payments: pays.map(_pay).toList(),
+      trackedFrom: tracked,
     );
   }
 
@@ -98,9 +123,16 @@ class LedgerRepository {
     required String cat,
     required String pay,
     int installments = 1,
+    String? viaCard,
   }) async {
     if (amountCents <= 0) throw ArgumentError.value(amountCents, 'amountCents');
-    final onCard = type == TxType.expense && pay != payAccount;
+    // Só o crédito (pay = id do cartão) parcela; débito (conta) e dinheiro não.
+    final onCard = type == TxType.expense && pay != payAccount && pay != payCash;
+    final debitCard = type == TxType.expense && pay == payAccount ? viaCard : null;
+    if (debitCard != null) {
+      final known = await (_db.select(_db.cards)..where((c) => c.id.equals(debitCard))).get();
+      if (known.isEmpty) throw ArgumentError.value(viaCard, 'viaCard', 'cartão desconhecido');
+    }
     final n = onCard ? installments : 1;
     if (n < 1 || n > maxInstallments) {
       throw ArgumentError.value(installments, 'installments', 'de 1 a $maxInstallments');
@@ -117,6 +149,7 @@ class LedgerRepository {
             description: desc,
             category: cat,
             pay: type == TxType.income ? payAccount : pay,
+            viaCard: Value(debitCard),
             installmentNo: Value(i + 1),
             installmentTotal: Value(n),
             groupId: Value(group),
@@ -155,14 +188,44 @@ class LedgerRepository {
     required String cat,
     required String pay,
     int installments = 1,
+    String? viaCard,
   }) async {
     await _db.transaction(() async {
       await deletePurchase(old);
       await addPurchase(
           date: date, type: type, amountCents: amountCents, desc: desc,
-          cat: cat, pay: pay, installments: installments);
+          cat: cat, pay: pay, installments: installments, viaCard: viaCard);
     });
   }
+
+  /// Dá baixa numa fatura (inteira ou parcial). [source] é de onde saiu o
+  /// dinheiro: a conta (mexe no saldo) ou dinheiro em mãos.
+  Future<int> payInvoice({
+    required String cardId,
+    required String dueDate,
+    required int amountCents,
+    required String paidDate,
+    String source = payAccount,
+  }) async {
+    if (amountCents <= 0) throw ArgumentError.value(amountCents, 'amountCents', 'valor deve ser maior que zero');
+    if (source != payAccount && source != payCash) throw ArgumentError.value(source, 'source');
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(dueDate) || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(paidDate)) {
+      throw ArgumentError('data inválida');
+    }
+    final known = await (_db.select(_db.cards)..where((c) => c.id.equals(cardId))).get();
+    if (known.isEmpty) throw ArgumentError.value(cardId, 'cardId', 'cartão desconhecido');
+    return _db.into(_db.invoicePayments).insert(InvoicePaymentsCompanion.insert(
+          cardId: cardId,
+          dueDate: dueDate,
+          amountCents: amountCents,
+          paidDate: paidDate,
+          source: Value(source),
+        ));
+  }
+
+  /// Desfaz um pagamento de fatura (a fatura volta a ficar em aberto).
+  Future<void> deleteInvoicePayment(int id) =>
+      (_db.delete(_db.invoicePayments)..where((p) => p.id.equals(id))).go();
 
   static String? validateCard(String name, int? closing, int? due, List<CardAccount> others) {
     final n = name.trim();
@@ -220,9 +283,11 @@ class LedgerRepository {
   /// Só apaga cartão sem compras, para não deixar lançamentos órfãos.
   /// Retorna false se houver compras.
   Future<bool> deleteCard(String id) async {
-    final used = await (_db.select(_db.transactions)..where((t) => t.pay.equals(id)))
+    final used = await (_db.select(_db.transactions)
+          ..where((t) => t.pay.equals(id) | t.viaCard.equals(id)))
         .get();
     if (used.isNotEmpty) return false;
+    await (_db.delete(_db.invoicePayments)..where((p) => p.cardId.equals(id))).go();
     await (_db.delete(_db.cards)..where((c) => c.id.equals(id))).go();
     return true;
   }
@@ -262,9 +327,10 @@ class LedgerRepository {
     await _db.transaction(() async {
       await _db.delete(_db.transactions).go();
       await _db.delete(_db.cards).go();
+      await _db.delete(_db.invoicePayments).go();
       // O saldo volta a zero, mas o servidor de IA configurado é mantido.
       await (_db.update(_db.settings)..where((t) => t.id.equals(1)))
-          .write(const SettingsCompanion(openBalanceCents: Value(0)));
+          .write(const SettingsCompanion(openBalanceCents: Value(0), trackedFrom: Value(null)));
     });
   }
 
@@ -274,6 +340,7 @@ class LedgerRepository {
     await _db.transaction(() async {
       await _db.delete(_db.transactions).go();
       await _db.delete(_db.cards).go();
+      await _db.delete(_db.invoicePayments).go();
       await _db.batch((b) {
         b.insertAll(_db.transactions, [
           for (final t in seed.tx)

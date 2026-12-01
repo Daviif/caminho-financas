@@ -15,6 +15,8 @@ class Transactions extends Table {
   IntColumn get installmentNo => integer().withDefault(const Constant(1))();
   IntColumn get installmentTotal => integer().withDefault(const Constant(1))();
   TextColumn get groupId => text().nullable()();
+  // Débito feito com um cartão: qual cartão (schema v4).
+  TextColumn get viaCard => text().nullable()();
 }
 
 @DataClassName('CardRow')
@@ -37,17 +39,30 @@ class Settings extends Table {
   // Servidor de IA configurado pelo usuário, só neste aparelho (schema v3).
   TextColumn get phraseUrl => text().nullable()();
   TextColumn get phraseToken => text().nullable()();
+  // Faturas que vencem antes desta data não são acompanhadas (schema v4).
+  TextColumn get trackedFrom => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
 }
 
-@DriftDatabase(tables: [Transactions, Cards, Settings])
+/// Baixa de fatura de cartão (schema v4).
+@DataClassName('PaymentRow')
+class InvoicePayments extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get cardId => text()();
+  TextColumn get dueDate => text()(); // vencimento da fatura paga
+  IntColumn get amountCents => integer()();
+  TextColumn get paidDate => text()();
+  TextColumn get source => text().withDefault(const Constant('acc'))();
+}
+
+@DriftDatabase(tables: [Transactions, Cards, Settings, InvoicePayments])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -63,6 +78,11 @@ class AppDatabase extends _$AppDatabase {
           if (from < 3) {
             await m.addColumn(settings, settings.phraseUrl);
             await m.addColumn(settings, settings.phraseToken);
+          }
+          if (from < 4) {
+            await m.createTable(invoicePayments);
+            await m.addColumn(transactions, transactions.viaCard);
+            await m.addColumn(settings, settings.trackedFrom);
           }
         },
       );

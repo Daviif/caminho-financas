@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:caminho_financas/data/db.dart';
 import 'package:caminho_financas/data/repository.dart';
+import 'package:caminho_financas/domain/ledger.dart';
 import 'package:caminho_financas/domain/models.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -349,6 +352,180 @@ void main() {
     await r.saveAiConfig('https://a.dev', 't');
     expect((await r.loadAiConfig())!.url, 'https://a.dev');
     expect((await r.loadLedger()).openBalanceCents, 9900);
+  });
+
+  group('baixa de fatura', () {
+    test('registra, aparece no ledger e abate o saldo; desfazer devolve', () async {
+      await repo.setOpenBalance(100000);
+      final c = await newCard();
+      final id = await repo.payInvoice(
+          cardId: c, dueDate: '2026-03-20', amountCents: 15000, paidDate: '2026-03-18');
+      var l = await repo.loadLedger();
+      expect(l.payments.single.amountCents, 15000);
+      expect((l.payments.single.cardId, l.payments.single.dueDate), (c, '2026-03-20'));
+      expect(l.balance(), 85000);
+      await repo.deleteInvoicePayment(id);
+      l = await repo.loadLedger();
+      expect(l.payments, isEmpty);
+      expect(l.balance(), 100000);
+    });
+
+    test('pago com dinheiro em mãos não mexe no saldo da conta', () async {
+      await repo.setOpenBalance(100000);
+      final c = await newCard();
+      await repo.payInvoice(cardId: c, dueDate: '2026-03-20', amountCents: 15000,
+          paidDate: '2026-03-18', source: payCash);
+      expect((await repo.loadLedger()).balance(), 100000);
+    });
+
+    test('valida valor, origem, datas e cartão; nada é gravado nos erros', () async {
+      final c = await newCard();
+      Future<int> go({String card = '', int cents = 100, String due = '2026-03-20', String paid = '2026-03-18', String src = payAccount}) =>
+          repo.payInvoice(cardId: card.isEmpty ? c : card, dueDate: due, amountCents: cents, paidDate: paid, source: src);
+      expect(() => go(cents: 0), throwsArgumentError);
+      expect(() => go(cents: -5), throwsArgumentError);
+      expect(() => go(src: 'pix'), throwsArgumentError);
+      expect(() => go(due: '20/03/2026'), throwsArgumentError);
+      expect(() => go(paid: ''), throwsArgumentError);
+      expect(() => go(card: 'nao-existe'), throwsArgumentError);
+      expect((await repo.loadLedger()).payments, isEmpty);
+    });
+
+    test('pagamentos parciais da mesma fatura somam', () async {
+      final c = await newCard();
+      await repo.payInvoice(cardId: c, dueDate: '2026-03-20', amountCents: 6000, paidDate: '2026-03-10');
+      await repo.payInvoice(cardId: c, dueDate: '2026-03-20', amountCents: 9000, paidDate: '2026-03-18');
+      final l = await repo.loadLedger();
+      expect(l.paidOf(l.cards.single, Ledger.cycleOf(l.cards.single, DateTime(2026, 3, 5))), 15000);
+    });
+
+    test('apagar o cartão leva os pagamentos junto; cartão com compras não apaga', () async {
+      final c = await newCard();
+      await repo.payInvoice(cardId: c, dueDate: '2026-03-20', amountCents: 1000, paidDate: '2026-03-10');
+      expect(await repo.deleteCard(c), isTrue);
+      expect((await repo.loadLedger()).payments, isEmpty);
+    });
+
+    test('apagar todos os dados apaga os pagamentos e reinicia o acompanhamento', () async {
+      final c = await newCard();
+      await repo.payInvoice(cardId: c, dueDate: '2026-03-20', amountCents: 1000, paidDate: '2026-03-10');
+      await repo.clearAll();
+      final l = await repo.loadLedger();
+      expect(l.payments, isEmpty);
+      expect(l.trackedFrom, '2026-03-20'); // hoje (relógio do teste)
+    });
+
+    test('o acompanhamento começa no primeiro uso e não muda depois', () async {
+      expect((await repo.loadLedger()).trackedFrom, '2026-03-20');
+      final later = LedgerRepository(db, clock: () => DateTime(2026, 6, 1));
+      expect((await later.loadLedger()).trackedFrom, '2026-03-20'); // continua o primeiro
+    });
+
+    test('watchLedger emite quando um pagamento é registrado', () async {
+      final c = await newCard();
+      final it = StreamIterator(repo.watchLedger());
+      await it.moveNext();
+      expect(it.current.payments, isEmpty);
+      await repo.payInvoice(cardId: c, dueDate: '2026-03-20', amountCents: 500, paidDate: '2026-03-10');
+      while (await it.moveNext()) {
+        if (it.current.payments.isNotEmpty) break;
+      }
+      expect(it.current.payments.single.amountCents, 500);
+      await it.cancel();
+    });
+  });
+
+  group('débito pelo cartão e dinheiro', () {
+    test('débito guarda o cartão e sai do saldo', () async {
+      await repo.setOpenBalance(10000);
+      final c = await newCard();
+      await repo.addPurchase(date: '2026-03-10', type: TxType.expense, amountCents: 3000,
+          desc: 'x', cat: 'Outros', pay: payAccount, viaCard: c);
+      final l = await repo.loadLedger();
+      expect((l.tx.single.pay, l.tx.single.viaCard), (payAccount, c));
+      expect(l.balance(), 7000);
+      expect(l.invoiceOf(l.cards.single, Ledger.cycleOf(l.cards.single, DateTime(2026, 3, 10))), 0);
+    });
+
+    test('débito nunca parcela, mesmo pedindo 5x', () async {
+      final c = await newCard();
+      await repo.addPurchase(date: '2026-03-10', type: TxType.expense, amountCents: 3000,
+          desc: 'x', cat: 'Outros', pay: payAccount, viaCard: c, installments: 5);
+      expect((await repo.loadLedger()).tx.length, 1);
+    });
+
+    test('dinheiro não parcela, não mexe no saldo e guarda pay = cash', () async {
+      await repo.setOpenBalance(10000);
+      await repo.addPurchase(date: '2026-03-10', type: TxType.expense, amountCents: 3000,
+          desc: 'x', cat: 'Outros', pay: payCash, installments: 4);
+      final l = await repo.loadLedger();
+      expect((l.tx.length, l.tx.single.pay), (1, payCash));
+      expect(l.balance(), 10000);
+    });
+
+    test('cartão desconhecido no débito é recusado; no crédito/dinheiro/entrada o cartão de débito é ignorado', () async {
+      expect(() => repo.addPurchase(date: '2026-03-10', type: TxType.expense, amountCents: 100,
+          desc: 'x', cat: 'Outros', pay: payAccount, viaCard: 'fantasma'), throwsArgumentError);
+      final c = await newCard();
+      await repo.addPurchase(date: '2026-03-10', type: TxType.expense, amountCents: 100,
+          desc: 'dinheiro', cat: 'Outros', pay: payCash, viaCard: c);
+      await repo.addPurchase(date: '2026-03-10', type: TxType.income, amountCents: 100,
+          desc: 'entrada', cat: 'Extra', pay: payAccount, viaCard: c);
+      final l = await repo.loadLedger();
+      expect(l.tx.every((t) => t.viaCard == null), isTrue);
+    });
+
+    test('cartão usado no débito não pode ser apagado', () async {
+      final c = await newCard();
+      await repo.addPurchase(date: '2026-03-10', type: TxType.expense, amountCents: 100,
+          desc: 'x', cat: 'Outros', pay: payAccount, viaCard: c);
+      expect(await repo.deleteCard(c), isFalse);
+    });
+
+    test('editar mantém o cartão do débito e permite trocar a forma de pagamento', () async {
+      final c = await newCard();
+      await repo.addPurchase(date: '2026-03-10', type: TxType.expense, amountCents: 100,
+          desc: 'x', cat: 'Outros', pay: payAccount, viaCard: c);
+      var l = await repo.loadLedger();
+      final ref = l.purchaseOf(l.tx.single);
+      expect(ref.viaCard, c);
+      await repo.replacePurchase(ref, date: '2026-03-10', type: TxType.expense, amountCents: 100,
+          desc: 'x', cat: 'Outros', pay: payCash);
+      l = await repo.loadLedger();
+      expect((l.tx.single.pay, l.tx.single.viaCard), (payCash, null));
+    });
+  });
+
+  test('migração v3 → v4 cria a tabela de pagamentos e as colunas novas, sem perder dados', () async {
+    final old = AppDatabase(NativeDatabase.memory(setup: (raw) {
+      raw.execute('CREATE TABLE transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+          'date TEXT NOT NULL, type TEXT NOT NULL, amount_cents INTEGER NOT NULL, '
+          'description TEXT NOT NULL, category TEXT NOT NULL, pay TEXT NOT NULL, '
+          'installment_no INTEGER NOT NULL DEFAULT 1, installment_total INTEGER NOT NULL DEFAULT 1, '
+          'group_id TEXT)');
+      raw.execute('CREATE TABLE cards (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, '
+          'closing_day INTEGER, due_day INTEGER, color INTEGER NOT NULL DEFAULT 4285636850)');
+      raw.execute('CREATE TABLE settings (id INTEGER NOT NULL PRIMARY KEY, '
+          'open_balance_cents INTEGER NOT NULL DEFAULT 0, phrase_url TEXT, phrase_token TEXT)');
+      raw.execute("INSERT INTO cards (id,name,closing_day,due_day) VALUES ('c1','Cartão',10,17)");
+      raw.execute("INSERT INTO transactions (date,type,amount_cents,description,category,pay) "
+          "VALUES ('2026-03-01','out',777,'Antigo','Outros','c1')");
+      raw.execute("INSERT INTO settings VALUES (1, 4200, 'https://a.dev', 't')");
+      raw.execute('PRAGMA user_version = 3');
+    }));
+    addTearDown(old.close);
+    final r = LedgerRepository(old, clock: () => DateTime(2026, 3, 20));
+    var l = await r.loadLedger();
+    expect(l.tx.single.amountCents, 777);
+    expect(l.tx.single.viaCard, isNull);
+    expect(l.openBalanceCents, 4200);
+    expect(l.ai!.url, 'https://a.dev'); // IA preservada
+    expect(l.payments, isEmpty);
+    expect(l.trackedFrom, '2026-03-20'); // começa a acompanhar a partir do 1º uso
+    await r.payInvoice(cardId: 'c1', dueDate: '2026-03-17', amountCents: 100, paidDate: '2026-03-16');
+    l = await r.loadLedger();
+    expect(l.payments.length, 1);
+    expect(l.balance(), 4100);
   });
 
   test('watchLedger emite após mudança', () async {

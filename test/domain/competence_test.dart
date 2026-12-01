@@ -14,8 +14,8 @@ List<Tx> purchase(String card, String date, int cents, int n, {int firstId = 1})
   ];
 }
 
-Ledger ledger(CardAccount c, List<Tx> tx) =>
-    Ledger(openBalanceCents: 0, cards: [c], tx: tx);
+Ledger ledger(CardAccount c, List<Tx> tx, {String trackedFrom = '2025-01-01'}) =>
+    Ledger(openBalanceCents: 0, cards: [c], tx: tx, trackedFrom: trackedFrom);
 
 void main() {
   group('compra de 25/07 em 5x: a 1ª parcela é a fatura que vence em 07/08', () {
@@ -193,14 +193,15 @@ void main() {
       ...purchase('k', '2026-06-08', 4000 * 9, 9, firstId: 30), // B: 9x de 40,00
       ...purchase('k', '2026-03-05', 12000 * 10, 10, firstId: 50), // C: 10x de 120,00
     ];
-    final l = ledger(card, tx);
+    // Acompanha a partir de 01/12: as faturas anteriores ninguém marcou como paga.
+    final l = ledger(card, tx, trackedFrom: '2026-12-01');
 
     test('a fatura fechada (vence 07/12) existe e é a que se paga agora', () {
-      final closed = l.closedInvoice(card, now)!;
+      final closed = l.nextToPay(card, now)!.cycle;
       expect((closed.closing, closed.due), ('2026-11-30', '2026-12-07'));
     });
     test('a fechada tem a compra de 13/11 e as parcelas de novembro', () {
-      final closed = l.closedInvoice(card, now)!;
+      final closed = l.nextToPay(card, now)!.cycle;
       final names = l.invoiceTx(card, closed).map((t) => '${t.desc}${t.isInstallment ? ' ${t.installmentNo}/${t.installmentTotal}' : ''}');
       expect(names, containsAll(['Notebook', 'Notebook 6/8', 'Notebook 6/9', 'Notebook 9/10']));
       expect(l.invoiceOf(card, closed), 3000 + 7000 + 4000 + 12000);
@@ -221,13 +222,15 @@ void main() {
       expect(p7.date, '2026-12-08'); // data interna da parcela
       expect(l.dateLabel(p7, now), '8 jun'); // o que o usuário vê
     });
-    test('depois do vencimento a fechada some e a aberta vira a fatura atual', () {
-      expect(l.closedInvoice(card, DateTime(2026, 12, 7)), isNotNull); // no dia ainda aparece
-      expect(l.closedInvoice(card, DateTime(2026, 12, 8)), isNull);
+    test('depois do vencimento, sem pagar, a fechada continua aparecendo como vencida', () {
+      expect(l.nextToPay(card, DateTime(2026, 12, 7))!.status, InvoiceStatus.dueToday);
+      final late = l.nextToPay(card, DateTime(2026, 12, 8))!;
+      expect(late.status, InvoiceStatus.overdue);
+      expect(late.daysToDue, -1);
     });
-    test('cartão sem dados não tem fatura fechada', () {
-      expect(l.closedInvoice(const CardAccount(id: 'k', name: 'K'), now), isNull);
-      expect(l.closedInvoice(const CardAccount(id: 'k', name: 'K', closingDay: 30), now), isNull);
+    test('cartão sem dados não tem fatura a pagar', () {
+      expect(ledger(const CardAccount(id: 'k', name: 'K'), tx).nextToPay(const CardAccount(id: 'k', name: 'K'), now), isNull);
+      expect(ledger(const CardAccount(id: 'k', name: 'K', closingDay: 30), tx).pendingInvoices(now), isEmpty);
     });
   });
 

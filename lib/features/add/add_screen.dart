@@ -12,6 +12,10 @@ import '../../domain/ledger.dart';
 import '../../domain/models.dart';
 import '../cards/card_form.dart';
 
+/// Forma de pagamento da saída: crédito (cartão, vai para a fatura), débito
+/// (sai da conta na hora, com ou sem cartão) ou dinheiro em mãos.
+enum _Method { credit, debit, cash }
+
 class AddScreen extends ConsumerStatefulWidget {
   const AddScreen({super.key, this.editing});
 
@@ -25,7 +29,16 @@ class _AddScreenState extends ConsumerState<AddScreen> {
   TxType _type = TxType.expense;
   String _amt = '';
   String? _cat;
-  String _pay = payAccount;
+  _Method _method = _Method.debit;
+  String? _card; // cartão do crédito (obrigatório) ou do débito (opcional)
+
+  /// Valor gravado em `pay`: conta, dinheiro ou o id do cartão (crédito).
+  String get _pay => switch (_method) {
+        _Method.cash => payCash,
+        _Method.debit => payAccount,
+        _Method.credit => _card ?? '',
+      };
+  String? get _viaCard => _method == _Method.debit ? _card : null;
   int _inst = 1; // parcelas (só no cartão)
   String? _hint; // "Entendi: ..." depois de preencher por frase
   String _date = ymd(DateTime.now());
@@ -41,7 +54,15 @@ class _AddScreenState extends ConsumerState<AddScreen> {
       _type = e.type;
       _amt = typedFromCents(e.totalCents);
       _cat = e.cat;
-      _pay = e.pay;
+      if (e.pay == payCash) {
+        _method = _Method.cash;
+      } else if (e.pay == payAccount) {
+        _method = _Method.debit;
+        _card = e.viaCard;
+      } else {
+        _method = _Method.credit;
+        _card = e.pay;
+      }
       _date = e.date;
       _inst = e.installments;
       _desc.text = e.desc;
@@ -75,7 +96,8 @@ class _AddScreenState extends ConsumerState<AddScreen> {
   void _setType(TxType t) => setState(() {
         _type = t;
         _cat = null;
-        _pay = payAccount;
+        _method = _Method.debit;
+        _card = null;
         _inst = 1;
         _hint = null;
       });
@@ -95,12 +117,26 @@ class _AddScreenState extends ConsumerState<AddScreen> {
       _amt = s.endsWith('0') && s.contains(',') ? s.substring(0, s.length - 1) : s;
       _desc.text = r.desc;
       _cat = r.cat;
-      _pay = r.pay;
+      if (r.pay == payCash) {
+        _method = _Method.cash;
+        _card = null;
+      } else if (r.pay == payAccount) {
+        _method = _Method.debit;
+        _card = r.viaCard;
+      } else {
+        _method = _Method.credit;
+        _card = r.pay;
+      }
       _date = r.date;
       _inst = r.installments;
-      final payName = r.pay == payAccount
-          ? accountLabel(r.type)
-          : (cards.where((c) => c.id == r.pay).firstOrNull?.name ?? 'Cartão');
+      final cardName = cards.where((c) => c.id == (r.viaCard ?? r.pay)).firstOrNull?.name;
+      final payName = r.type == TxType.income
+          ? 'Conta'
+          : r.pay == payCash
+              ? 'Dinheiro'
+              : r.pay == payAccount
+                  ? (cardName != null ? 'Débito · $cardName' : 'Débito')
+                  : (cardName ?? 'Cartão');
       _hint = 'Entendi: ${r.cat} · $payName'
           '${r.installments > 1 ? ' · ${r.installments}x' : ''} · ${friendlyDate(r.date, DateTime.now())}';
     });
@@ -113,15 +149,21 @@ class _AddScreenState extends ConsumerState<AddScreen> {
     if (_cat == null) return _toast('Escolha uma categoria.');
     final repo = ref.read(repositoryProvider);
     final desc = _desc.text.trim().isEmpty ? _cat! : _desc.text.trim();
-    final inst = _pay == payAccount ? 1 : _inst;
+    final out = _type == TxType.expense;
+    if (out && _method == _Method.credit && _card == null) {
+      return _toast('Escolha o cartão do crédito.');
+    }
+    final pay = out ? _pay : payAccount;
+    final inst = out && _method == _Method.credit ? _inst : 1;
+    final via = out ? _viaCard : null;
     if (widget.editing != null) {
       await repo.replacePurchase(widget.editing!,
           date: _date, type: _type, amountCents: cents, desc: desc,
-          cat: _cat!, pay: _pay, installments: inst);
+          cat: _cat!, pay: pay, installments: inst, viaCard: via);
     } else {
       await repo.addPurchase(
           date: _date, type: _type, amountCents: cents, desc: desc,
-          cat: _cat!, pay: _pay, installments: inst);
+          cat: _cat!, pay: pay, installments: inst, viaCard: via);
     }
     ref.read(monthProvider.notifier).set(ymOf(_date));
     setState(() => _done = true);
@@ -135,7 +177,7 @@ class _AddScreenState extends ConsumerState<AddScreen> {
 
   List<Widget> _installmentsSection(List<CardAccount> cards) {
     final cents = centsFromTyped(_amt);
-    final card = cards.where((c) => c.id == _pay).firstOrNull;
+    final card = cards.where((c) => c.id == _card).firstOrNull;
     String? summary;
     String? where;
     if (_inst > 1 && cents > 0) {
@@ -320,30 +362,65 @@ class _AddScreenState extends ConsumerState<AddScreen> {
           if (out) ...[
             const SizedBox(height: 4),
             Wrap(spacing: 8, runSpacing: 8, children: [
-              _chip(accountLabel(_type), _pay == payAccount,
+              _chip('Crédito', _method == _Method.credit,
                   () => setState(() {
-                        _pay = payAccount;
+                        _method = _Method.credit;
+                        _hint = null;
+                        if (_card == null && cards.length == 1) _card = cards.single.id;
+                      }),
+                  key: const Key('method_credit')),
+              _chip('Débito', _method == _Method.debit,
+                  () => setState(() {
+                        _method = _Method.debit;
                         _inst = 1;
                         _hint = null;
-                      })),
-              for (final c in cards)
-                _chip(c.name, _pay == c.id,
-                    () => setState(() {
-                          _pay = c.id;
-                          _hint = null;
-                        }),
-                    dot: c.color, key: Key('pay_${c.id}')),
-              _chip('+ Cartão', false, () async {
-                final id = await showCardForm(context);
-                if (id != null && mounted) setState(() => _pay = id);
-              }, key: const Key('payNewCard')),
+                      }),
+                  key: const Key('method_debit')),
+              _chip('Dinheiro', _method == _Method.cash,
+                  () => setState(() {
+                        _method = _Method.cash;
+                        _card = null;
+                        _inst = 1;
+                        _hint = null;
+                      }),
+                  key: const Key('method_cash')),
             ]),
-            if (_pay == payAccount) ...[
+            if (_method != _Method.cash) ...[
+              const SizedBox(height: 14),
+              Text(_method == _Method.credit ? 'Cartão' : 'Cartão usado (opcional)',
+                  style: body(12, color: AppColors.muted)),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final c in cards)
+                  _chip(c.name, _card == c.id,
+                      () => setState(() {
+                            // no débito o cartão é opcional: tocar de novo desmarca
+                            _card = (_method == _Method.debit && _card == c.id) ? null : c.id;
+                            _hint = null;
+                          }),
+                      dot: c.color, key: Key('pay_${c.id}')),
+                _chip('+ Cartão', false, () async {
+                  final id = await showCardForm(context);
+                  if (id != null && mounted) setState(() => _card = id);
+                }, key: const Key('payNewCard')),
+              ]),
+            ],
+            if (_method == _Method.debit) ...[
               const SizedBox(height: 8),
               Text('Débito sai do saldo agora e conta neste mês.',
                   key: const Key('debitInfo'), style: body(12, color: AppColors.muted)),
             ],
-            if (_pay != payAccount) ..._installmentsSection(cards),
+            if (_method == _Method.cash) ...[
+              const SizedBox(height: 8),
+              Text('Dinheiro conta neste mês e não mexe no saldo da conta.',
+                  key: const Key('cashInfo'), style: body(12, color: AppColors.muted)),
+            ],
+            if (_method == _Method.credit && _card == null) ...[
+              const SizedBox(height: 8),
+              Text('Escolha o cartão do crédito.',
+                  key: const Key('pickCard'), style: body(12, color: AppColors.muted)),
+            ],
+            if (_method == _Method.credit && _card != null) ..._installmentsSection(cards),
           ],
           const SizedBox(height: 16),
           _keypad(),

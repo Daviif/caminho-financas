@@ -3,6 +3,7 @@ import 'package:caminho_financas/core/providers.dart';
 import 'package:caminho_financas/core/widgets/common.dart';
 import 'package:caminho_financas/data/db.dart';
 import 'package:caminho_financas/data/repository.dart';
+import 'package:caminho_financas/domain/ledger.dart';
 import 'package:caminho_financas/domain/models.dart';
 import 'dart:convert';
 
@@ -492,6 +493,7 @@ void main() {
 
     // sem cartão escolhido não há parcelas
     expect(find.byKey(const Key('inst_3')), findsNothing);
+    await tapVisible(t, find.byKey(const Key('method_credit')));
     await tapVisible(t, find.byKey(Key('pay_$cardId')));
     expect(find.byKey(const Key('inst_3')), findsOneWidget);
     expect(find.byKey(const Key('instWhere')), findsOneWidget); // fatura em que cai
@@ -548,6 +550,7 @@ void main() {
     for (final k in ['6', '3', '0']) {
       await t.tap(find.byKey(Key('key_$k'))); // R\$ 630,00: divide exato em 7 e em 9
     }
+    await tapVisible(t, find.byKey(const Key('method_credit')));
     await tapVisible(t, find.byKey(Key('pay_$cardId')));
     for (final n in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 18, 24]) {
       expect(find.byKey(Key('inst_$n')), findsOneWidget, reason: '${n}x');
@@ -591,6 +594,7 @@ void main() {
     expect(find.byKey(const Key('instWhere')), findsNothing);
 
     // cartão = crédito: some a explicação do débito e aparece a fatura
+    await tapVisible(t, find.byKey(const Key('method_credit')));
     await tapVisible(t, find.byKey(Key('pay_$cardId')));
     expect(find.byKey(const Key('debitInfo')), findsNothing);
     expect(t.widget<Text>(find.byKey(const Key('instWhere'))).data, startsWith('Crédito: entra na fatura que vence em'));
@@ -626,6 +630,7 @@ void main() {
       cardId = await repo.addCard(name: 'Itaú', closingDay: 12, dueDay: 20);
     });
     await t.tap(find.byKey(const Key('key_5')));
+    await tapVisible(t, find.byKey(const Key('method_credit')));
     await tapVisible(t, find.byKey(Key('pay_$cardId')));
     await tapVisible(t, find.byKey(const Key('inst_6')));
     await tapVisible(t, find.text('Débito'));
@@ -734,14 +739,15 @@ void main() {
     });
     final l = (await t.runAsync(() => repo.loadLedger()))!;
     final card = l.cards.single;
-    final closed = l.closedInvoice(card, today);
+    final closed = l.nextToPay(card, today);
     expect(closed, isNotNull);
-    expect(l.invoiceOf(card, closed!), 4000); // ontem está na fechada
+    expect(closed!.status, isNot(InvoiceStatus.open));
+    expect(l.invoiceOf(card, closed.cycle), 4000); // ontem está na fechada
     expect(l.invoice(card, today), 1000); // hoje (dia do fechamento) já é da aberta
 
     // Início: o cartão mostra a fechada (a que se paga) e a aberta logo abaixo
     expect(t.widget<Text>(find.byKey(Key('invoice_$cardId'))).data, 'R\$ 40,00');
-    expect(t.widget<Text>(find.byKey(Key('cardLabel_$cardId'))).data, startsWith('Fechada · vence'));
+    expect(t.widget<Text>(find.byKey(Key('cardLabel_$cardId'))).data, invoiceStatusText(closed));
     expect(t.widget<Text>(find.byKey(Key('cardOpen_$cardId'))).data, 'Aberta: R\$ 10,00');
 
     await tapVisible(t, find.byKey(Key('card_$cardId')));
@@ -770,11 +776,327 @@ void main() {
       cardId = await repo.addCard(name: 'Nu', closingDay: 1, dueDay: 1);
     });
     final l = (await t.runAsync(() => repo.loadLedger()))!;
-    if (l.closedInvoice(l.cards.single, DateTime.now()) != null) return; // só vale se não houver fechada
+    if (l.cardInvoices(l.cards.single, DateTime.now()).any((i) => i.offset < 0)) return; // só vale se não houver fechada
     await tapVisible(t, find.byKey(Key('card_$cardId')));
     await t.pumpAndSettle();
     expect(find.text('Fatura atual'), findsOneWidget);
     expect(find.text('Fatura fechada'), findsNothing);
+  });
+
+  // Cartão que fecha HOJE e vence dia 31, com uma compra de ontem de R$ 40,00:
+  // sempre existe uma fatura fechada a pagar, seja qual for o dia do teste.
+  String ymdOf(DateTime x) =>
+      '${x.year}-${x.month.toString().padLeft(2, '0')}-${x.day.toString().padLeft(2, '0')}';
+
+  Future<String> setupPendingInvoice({int balance = 100000}) async {
+    final today = DateTime.now();
+    final c = await repo.addCard(name: 'Cartão', closingDay: today.day, dueDay: 31);
+    await repo.setOpenBalance(balance);
+    await repo.addPurchase(
+        date: ymdOf(DateTime(today.year, today.month, today.day - 1)),
+        type: TxType.expense, amountCents: 4000, desc: 'Compra de ontem',
+        cat: 'Outros', pay: c);
+    return c;
+  }
+
+  Future<Key> dueRowKey(WidgetTester t, String cardId) async {
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    return Key('due_${cardId}_${l.pendingInvoices(DateTime.now()).first.cycle.due}');
+  }
+
+  Future<void> settleDb(WidgetTester t) async {
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('Faturas a pagar: aparece no Início com a situação e o total', (t) async {
+    late String cardId;
+    await pumpApp(t, seed: false, before: () async => cardId = await setupPendingInvoice());
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    final info = l.pendingInvoices(DateTime.now()).single;
+    expect(find.text('Faturas a pagar'), findsOneWidget);
+    expect(t.widget<Text>(find.byKey(const Key('dueTotal'))).data, 'R\$ 40,00');
+    expect(
+        t.widget<Text>(find.byKey(Key('dueStatus_${cardId}_${info.cycle.due}'))).data,
+        invoiceStatusText(info));
+    // o bloco do cartão mostra a mesma situação
+    expect(t.widget<Text>(find.byKey(Key('cardLabel_$cardId'))).data, invoiceStatusText(info));
+  });
+
+  testWidgets('Pagar a fatura inteira: dá baixa, tira do saldo e some da lista', (t) async {
+    late String cardId;
+    await pumpApp(t, seed: false, before: () async => cardId = await setupPendingInvoice());
+    final key = await dueRowKey(t, cardId);
+    await tapVisible(t, find.byKey(key));
+    await t.pumpAndSettle();
+    expect(t.widget<Text>(find.byKey(const Key('payRemaining'))).data, 'R\$ 40,00');
+    expect(t.widget<TextField>(find.byKey(const Key('payAmount'))).controller!.text, '40,00');
+    expect(find.byKey(const Key('paySourceInfo')), findsOneWidget);
+    await t.tap(find.byKey(const Key('payConfirm')));
+    await settleDb(t);
+
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    expect(l.payments.single.amountCents, 4000);
+    expect(l.payments.single.source, payAccount);
+    expect(l.balance(), 96000); // 1.000,00 − 40,00
+    expect(find.byKey(key), findsNothing);
+    expect(find.byKey(const Key('dueTotal')), findsNothing);
+    expect(t.widget<Text>(find.byKey(const Key('balance'))).data, 'R\$ 960,00');
+    // o cartão passa a mostrar que a fatura foi paga
+    expect(find.byKey(Key('cardPaid_$cardId')), findsOneWidget);
+  });
+
+  testWidgets('Pagamento parcial: continua pendente com o que falta; depois quita', (t) async {
+    late String cardId;
+    await pumpApp(t, seed: false, before: () async => cardId = await setupPendingInvoice());
+    final key = await dueRowKey(t, cardId);
+    await tapVisible(t, find.byKey(key));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('payAmount')), '15');
+    await t.tap(find.byKey(const Key('payConfirm')));
+    await settleDb(t);
+    expect(t.widget<Text>(find.byKey(const Key('dueTotal'))).data, 'R\$ 25,00');
+    final status = t.widget<Text>(find.descendant(of: find.byKey(key), matching: find.textContaining('parcial'))).data!;
+    expect(status, endsWith('· parcial'));
+
+    await tapVisible(t, find.byKey(key));
+    await t.pumpAndSettle();
+    expect(t.widget<Text>(find.byKey(const Key('payRemaining'))).data, 'R\$ 25,00');
+    expect(find.text('Já pago'), findsOneWidget);
+    expect(t.widget<TextField>(find.byKey(const Key('payAmount'))).controller!.text, '25,00');
+    await t.tap(find.byKey(const Key('payConfirm')));
+    await settleDb(t);
+    expect(find.byKey(key), findsNothing);
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    expect(l.payments.map((p) => p.amountCents), [1500, 2500]);
+  });
+
+  testWidgets('Pagar com dinheiro não mexe no saldo da conta', (t) async {
+    late String cardId;
+    await pumpApp(t, seed: false, before: () async => cardId = await setupPendingInvoice());
+    await tapVisible(t, find.byKey(await dueRowKey(t, cardId)));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('paySourceCash')));
+    await t.pump();
+    expect(t.widget<Text>(find.byKey(const Key('paySourceInfo'))).data, 'Não mexe no saldo da conta.');
+    await t.tap(find.byKey(const Key('payConfirm')));
+    await settleDb(t);
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    expect(l.payments.single.source, payCash);
+    expect(l.balance(), 100000);
+  });
+
+  testWidgets('Pagar: valor zero é recusado e nada é gravado', (t) async {
+    late String cardId;
+    await pumpApp(t, seed: false, before: () async => cardId = await setupPendingInvoice());
+    await tapVisible(t, find.byKey(await dueRowKey(t, cardId)));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('payAmount')), '0');
+    await t.tap(find.byKey(const Key('payConfirm')));
+    await t.pump();
+    expect(find.text('Digite um valor maior que zero.'), findsOneWidget);
+    expect((await t.runAsync(() => repo.loadLedger()))!.payments, isEmpty);
+  });
+
+  testWidgets('Pagar a mais avisa (juros ou multa) mas registra', (t) async {
+    late String cardId;
+    await pumpApp(t, seed: false, before: () async => cardId = await setupPendingInvoice());
+    await tapVisible(t, find.byKey(await dueRowKey(t, cardId)));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('payAmount')), '42,50');
+    await t.pump();
+    expect(find.byKey(const Key('payMore')), findsOneWidget);
+    await t.tap(find.byKey(const Key('payConfirm')));
+    await settleDb(t);
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    expect(l.payments.single.amountCents, 4250);
+    expect(l.pendingInvoices(DateTime.now()), isEmpty); // quitada
+  });
+
+  testWidgets('Folha do cartão: pagar pela fatura, ver os pagamentos e desfazer', (t) async {
+    late String cardId;
+    await pumpApp(t, seed: false, before: () async => cardId = await setupPendingInvoice());
+    await tapVisible(t, find.byKey(Key('card_$cardId')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('payInvoiceBtn')), findsOneWidget);
+    await t.tap(find.byKey(const Key('payInvoiceBtn')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('payConfirm')));
+    await settleDb(t);
+    // a folha do cartão continua aberta, agora com o pagamento e a fatura paga
+    expect(find.text('Pagamentos'), findsOneWidget);
+    expect(find.byKey(const Key('payInvoiceBtn')), findsNothing);
+    expect(find.text('Fatura paga'), findsOneWidget);
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    final id = l.payments.single.id;
+    // desfazer devolve a fatura a pendente e o dinheiro ao saldo
+    await t.tap(find.byKey(Key('undoPay_$id')));
+    await settleDb(t);
+    expect((await t.runAsync(() => repo.loadLedger()))!.payments, isEmpty);
+    expect(find.byKey(const Key('payInvoiceBtn')), findsOneWidget);
+  });
+
+  testWidgets('Fatura vencida: aparece em destaque com "Venceu há N dias"', (t) async {
+    late String cardId;
+    await pumpApp(t, seed: false, before: () async {
+      // acompanha desde 2020 para que uma fatura antiga conte como vencida
+      await db.into(db.settings).insertOnConflictUpdate(
+          SettingsCompanion(id: const Value(1), trackedFrom: const Value('2020-01-01')));
+      final today = DateTime.now();
+      cardId = await repo.addCard(name: 'Cartão', closingDay: 15, dueDay: 20);
+      await repo.addPurchase(
+          date: ymdOf(DateTime(today.year, today.month - 3, 5)),
+          type: TxType.expense, amountCents: 9000, desc: 'Compra antiga',
+          cat: 'Outros', pay: cardId);
+    });
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    final info = l.pendingInvoices(DateTime.now()).single;
+    expect(info.status, InvoiceStatus.overdue);
+    final txt = t.widget<Text>(find.byKey(Key('dueStatus_${cardId}_${info.cycle.due}'))).data!;
+    expect(txt, startsWith('Venceu há '));
+    expect(txt, contains('dia'));
+    expect(t.widget<Text>(find.byKey(const Key('dueTotal'))).data, 'R\$ 90,00');
+  });
+
+  testWidgets('Sem fatura fechada pendente, a seção "Faturas a pagar" nem aparece', (t) async {
+    await pumpApp(t, seed: false, before: () async {
+      await repo.addCard(name: 'Cartão', closingDay: 10, dueDay: 17);
+    });
+    expect(find.text('Faturas a pagar'), findsNothing);
+  });
+
+  Future<void> typeAmount(WidgetTester t, String digits) async {
+    for (final k in digits.split('')) {
+      await t.tap(find.byKey(Key('key_$k')));
+    }
+    await t.pump();
+  }
+
+  testWidgets('Débito com cartão: sai do saldo, guarda o cartão e não entra em fatura', (t) async {
+    late String cardId;
+    await pumpApp(t, location: '/add', seed: false, before: () async {
+      cardId = await repo.addCard(name: 'Nubank', closingDay: 10, dueDay: 17);
+      await repo.setOpenBalance(10000);
+    });
+    expect(find.byKey(const Key('debitInfo')), findsOneWidget);
+    await typeAmount(t, '25');
+    await tapVisible(t, find.byKey(Key('pay_$cardId'))); // débito, com o cartão
+    await tapVisible(t, find.text('Alimentação'));
+    await saveAndLeave(t);
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    final tx = l.tx.single;
+    expect((tx.pay, tx.viaCard, tx.installmentTotal), (payAccount, cardId, 1));
+    expect(l.balance(), 7500); // 100,00 − 25,00
+    expect(l.invoiceOf(l.cards.single, Ledger.cycleOf(l.cards.single, DateTime.now())), 0);
+  });
+
+  testWidgets('Débito: o cartão é opcional e dá para desmarcar', (t) async {
+    late String cardId;
+    await pumpApp(t, location: '/add', seed: false, before: () async {
+      cardId = await repo.addCard(name: 'Nubank', closingDay: 10, dueDay: 17);
+    });
+    await typeAmount(t, '5');
+    await tapVisible(t, find.byKey(Key('pay_$cardId')));
+    await tapVisible(t, find.byKey(Key('pay_$cardId'))); // toca de novo: sem cartão
+    await tapVisible(t, find.text('Alimentação'));
+    await saveAndLeave(t);
+    final tx = (await t.runAsync(() => repo.loadLedger()))!.tx.single;
+    expect((tx.pay, tx.viaCard), (payAccount, null));
+  });
+
+  testWidgets('Dinheiro: conta no mês, não mexe no saldo e não pede cartão nem parcelas', (t) async {
+    await pumpApp(t, location: '/add', seed: false, before: () async {
+      await repo.addCard(name: 'Nubank', closingDay: 10, dueDay: 17);
+      await repo.setOpenBalance(10000);
+    });
+    await typeAmount(t, '1');
+    await tapVisible(t, find.byKey(const Key('method_cash')));
+    expect(find.byKey(const Key('cashInfo')), findsOneWidget);
+    expect(find.byKey(const Key('debitInfo')), findsNothing);
+    expect(find.text('Cartão usado (opcional)'), findsNothing);
+    expect(find.byKey(const Key('inst_3')), findsNothing);
+    await tapVisible(t, find.text('Transporte'));
+    await saveAndLeave(t);
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    expect((l.tx.single.pay, l.tx.single.viaCard), (payCash, null));
+    expect(l.balance(), 10000);
+    // aparece como Dinheiro no Início
+    expect(find.textContaining('Transporte · Dinheiro'), findsWidgets);
+  });
+
+  testWidgets('Crédito sem escolher o cartão: avisa e não grava', (t) async {
+    await pumpApp(t, location: '/add', seed: false, before: () async {
+      await repo.addCard(name: 'Nubank', closingDay: 10, dueDay: 17);
+      await repo.addCard(name: 'Itaú', closingDay: 12, dueDay: 20);
+    });
+    await typeAmount(t, '9');
+    await tapVisible(t, find.byKey(const Key('method_credit')));
+    expect(find.byKey(const Key('pickCard')), findsOneWidget); // com 2 cartões não escolhe sozinho
+    await tapVisible(t, find.text('Alimentação'));
+    await tapVisible(t, find.byKey(const Key('save')));
+    expect(find.text('Escolha o cartão do crédito.'), findsWidgets);
+    expect((await t.runAsync(() => repo.loadLedger()))!.tx, isEmpty);
+  });
+
+  testWidgets('Crédito com um único cartão: já vem escolhido', (t) async {
+    late String cardId;
+    await pumpApp(t, location: '/add', seed: false, before: () async {
+      cardId = await repo.addCard(name: 'Nubank', closingDay: 10, dueDay: 17);
+    });
+    await tapVisible(t, find.byKey(const Key('method_credit')));
+    expect(find.byKey(const Key('pickCard')), findsNothing);
+    expect(find.byKey(const Key('inst_3')), findsOneWidget);
+    expect(cardId, isNotEmpty);
+  });
+
+  testWidgets('Frase "no débito do nubank" escolhe débito com o cartão', (t) async {
+    late String cardId;
+    await pumpApp(t, location: '/add', seed: false, before: () async {
+      cardId = await repo.addCard(name: 'Nubank', closingDay: 10, dueDay: 17);
+    });
+    await t.enterText(find.byKey(const Key('phrase')), '30 lanche no débito do nubank');
+    await t.tap(find.byKey(const Key('phraseBtn')));
+    await t.pump();
+    await t.pump();
+    final hint = t.widget<Text>(find.descendant(
+        of: find.byKey(const Key('hint')), matching: find.byType(Text)));
+    expect(hint.data, 'Entendi: Alimentação · Débito · Nubank · hoje');
+    expect(find.byKey(const Key('debitInfo')), findsOneWidget);
+    await saveAndLeave(t);
+    final tx = (await t.runAsync(() => repo.loadLedger()))!.tx.single;
+    expect((tx.pay, tx.viaCard, tx.amountCents), (payAccount, cardId, 3000));
+  });
+
+  testWidgets('Frase "no dinheiro" escolhe dinheiro', (t) async {
+    await pumpApp(t, location: '/add', seed: false);
+    await t.enterText(find.byKey(const Key('phrase')), '50 uber no dinheiro');
+    await t.tap(find.byKey(const Key('phraseBtn')));
+    await t.pump();
+    await t.pump();
+    expect(find.byKey(const Key('cashInfo')), findsOneWidget);
+    await saveAndLeave(t);
+    expect((await t.runAsync(() => repo.loadLedger()))!.tx.single.pay, payCash);
+  });
+
+  testWidgets('Editar um débito com cartão mantém o cartão', (t) async {
+    late String cardId;
+    late int id;
+    await pumpApp(t, seed: false, before: () async {
+      cardId = await repo.addCard(name: 'Nubank', closingDay: 10, dueDay: 17);
+      await repo.addPurchase(date: todayStr(), type: TxType.expense, amountCents: 2500,
+          desc: 'Padaria', cat: 'Alimentação', pay: payAccount, viaCard: cardId);
+      id = (await repo.loadLedger()).tx.single.id;
+    });
+    expect(find.textContaining('Débito · Nubank'), findsWidgets); // subtítulo da lista
+    await tapVisible(t, find.byKey(Key('tx_$id')).first);
+    await t.pumpAndSettle();
+    expect(find.text('Débito · Nubank'), findsOneWidget); // "Pago com"
+    await t.tap(find.byKey(const Key('txEdit')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('desc')), 'Padaria nova');
+    await saveAndLeave(t);
+    final tx = (await t.runAsync(() => repo.loadLedger()))!.tx.single;
+    expect((tx.desc, tx.pay, tx.viaCard), ('Padaria nova', payAccount, cardId));
   });
 
   testWidgets('Gastos: lista por categoria expande as compras', (t) async {

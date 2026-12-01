@@ -10,6 +10,9 @@ enum TxType {
 /// Identificador de "pagamento na conta".
 const payAccount = 'acc';
 
+/// Pagamento em dinheiro: conta no mês da compra, mas não mexe no saldo da conta.
+const payCash = 'cash';
+
 /// Como o pagamento pela conta aparece para o usuário: saída da conta é débito
 /// (sai do saldo na hora e conta no mês da compra); o dinheiro que entra vai para a "Conta".
 String accountLabel(TxType type) => type == TxType.income ? 'Conta' : 'Débito';
@@ -26,6 +29,7 @@ class Tx {
     this.installmentNo = 1,
     this.installmentTotal = 1,
     this.groupId,
+    this.viaCard,
   });
 
   final int id;
@@ -41,6 +45,10 @@ class Tx {
   final int installmentNo;
   final int installmentTotal;
   final String? groupId; // liga as parcelas de uma mesma compra
+
+  /// Débito feito com o cartão X: sai da conta na hora (pay = conta), mas guarda
+  /// qual cartão foi usado.
+  final String? viaCard;
 
   bool get isExpense => type == TxType.expense;
   bool get isInstallment => installmentTotal > 1;
@@ -128,6 +136,7 @@ class PurchaseRef {
     required this.installments,
     this.groupId,
     this.complete = true,
+    this.viaCard,
   });
 
   final List<int> ids; // linhas do banco que formam a compra
@@ -143,4 +152,36 @@ class PurchaseRef {
   /// Falso quando alguma parcela foi apagada: a compra não pode mais ser
   /// editada como um todo (só apagada), pois não dá para reconstruí-la.
   final bool complete;
+  final String? viaCard; // cartão usado no débito, se houver
+}
+
+/// Pagamento (baixa) de uma fatura de cartão. A fatura é identificada pelo
+/// cartão e pela data de vencimento. Pagar a fatura NÃO é um gasto novo (a
+/// compra já contou); só tira dinheiro da conta (ou do dinheiro em mãos).
+class InvoicePayment {
+  const InvoicePayment({
+    required this.id,
+    required this.cardId,
+    required this.dueDate,
+    required this.amountCents,
+    required this.paidDate,
+    this.source = payAccount,
+  });
+  final int id;
+  final String cardId;
+  final String dueDate; // YYYY-MM-DD da fatura paga
+  final int amountCents;
+  final String paidDate; // quando foi pago
+  final String source; // payAccount (sai do saldo) ou payCash (dinheiro em mãos)
+}
+
+/// Como o pagamento de um lançamento aparece para o usuário.
+String paymentLabel(Tx t, List<CardAccount> cards) {
+  if (t.type == TxType.income) return 'Conta';
+  if (t.pay == payCash) return 'Dinheiro';
+  if (t.pay == payAccount) {
+    final c = cards.where((c) => c.id == t.viaCard).firstOrNull;
+    return c != null ? 'Débito · ${c.name}' : 'Débito';
+  }
+  return cards.where((c) => c.id == t.pay).firstOrNull?.name ?? 'Cartão';
 }

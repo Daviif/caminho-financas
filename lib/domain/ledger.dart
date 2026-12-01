@@ -29,6 +29,60 @@ class InvoiceCycle {
   String toString() => 'InvoiceCycle($start..$end, fecha $closing, vence $due)';
 }
 
+enum InvoiceStatus {
+  /// Ainda recebendo compras (não fechou).
+  open,
+
+  /// Fechada, a pagar, com prazo folgado.
+  closed,
+
+  /// Vence nos próximos dias.
+  dueSoon,
+  dueToday,
+
+  /// Venceu e ainda tem valor a pagar.
+  overdue,
+  paid,
+
+  /// Fechada sem nenhuma compra.
+  empty,
+}
+
+class InvoiceInfo {
+  const InvoiceInfo({
+    required this.card,
+    required this.cycle,
+    required this.total,
+    required this.paid,
+    required this.status,
+    required this.daysToDue,
+    this.offset = 0,
+  });
+
+  /// Quantos dias antes do vencimento a fatura passa a "vencendo".
+  static const soonDays = 5;
+
+  final CardAccount card;
+  final InvoiceCycle cycle;
+  final int total;
+  final int paid;
+  final InvoiceStatus status;
+
+  /// Dias até o vencimento: negativo = já venceu há tantos dias.
+  final int? daysToDue;
+
+  /// Posição em relação à fatura aberta: -1 = a última fechada, 0 = aberta...
+  final int offset;
+
+  int get remaining => total > paid ? total - paid : 0;
+  bool get partial => paid > 0 && remaining > 0;
+  bool get isPending =>
+      status == InvoiceStatus.closed ||
+      status == InvoiceStatus.dueSoon ||
+      status == InvoiceStatus.dueToday ||
+      status == InvoiceStatus.overdue;
+}
+
 class CategoryTotal {
   CategoryTotal(this.cat);
   final String cat;
@@ -51,6 +105,8 @@ class Ledger {
     required this.cards,
     required this.openBalanceCents,
     this.ai,
+    this.payments = const [],
+    this.trackedFrom,
   });
 
   final List<Tx> tx;
@@ -60,12 +116,18 @@ class Ledger {
   /// Servidor de IA configurado no aparelho; nulo = só regras locais.
   final AiConfig? ai;
 
+  /// Baixas de fatura já registradas.
+  final List<InvoicePayment> payments;
+
+  /// Faturas que vencem antes desta data (YYYY-MM-DD) não são acompanhadas.
+  final String? trackedFrom;
+
   /// Data em que o lançamento pesa no seu bolso. Compra no cartão pesa no
   /// vencimento da fatura em que cai (ex.: compra de 25/07 → fatura que vence
   /// 07/08, então conta em agosto); o resto vale na própria data. Cartão sem
   /// fechamento e vencimento informados usa a data da compra.
   String effectiveDate(Tx t) {
-    if (!t.isExpense || t.pay == payAccount) return t.date;
+    if (!t.isExpense || t.pay == payAccount || t.pay == payCash) return t.date;
     final c = cards.where((c) => c.id == t.pay).firstOrNull;
     if (c == null || c.closingDay == null || c.dueDay == null) return t.date;
     return cycleOf(c, parseYmd(t.date)).due ?? t.date;
@@ -97,15 +159,20 @@ class Ledger {
 
   static int sum(Iterable<Tx> a) => a.fold(0, (s, t) => s + t.amountCents);
 
-  /// Saldo = inicial + entradas − saídas pagas na conta. Cartão não abate.
+  /// Saldo = inicial + entradas − débitos − faturas pagas pela conta. Compras no
+  /// crédito só abatem quando a fatura é paga; dinheiro em mãos não mexe aqui.
   int balance() {
     var b = openBalanceCents;
     for (final t in tx) {
       if (t.type == TxType.income) {
         b += t.amountCents;
       } else if (t.pay == payAccount) {
-        b -= t.amountCents;
+        b -= t.amountCents; // débito sai na hora; dinheiro e crédito não mexem no saldo
       }
+    }
+    // Pagar a fatura tira da conta (a menos que tenha sido com dinheiro em mãos).
+    for (final p in payments) {
+      if (p.source == payAccount) b -= p.amountCents;
     }
     return b;
   }
@@ -175,15 +242,102 @@ class Ledger {
       return k != 0 ? k : b.id.compareTo(a.id);
     });
 
-  /// Fatura que já fechou mas ainda não venceu: a que o usuário precisa pagar
-  /// agora. Nulo se a última fatura fechada já venceu (ou faltam dados do cartão).
-  /// Não sabemos se foi paga; depois do vencimento ela deixa de aparecer.
-  InvoiceCycle? closedInvoice(CardAccount c, DateTime now) {
-    if (c.isIncomplete) return null;
-    final cy = cycleOf(c, now, offset: -1);
+  /// Quanto já foi pago de uma fatura (cartão + vencimento).
+  int paidOf(CardAccount c, InvoiceCycle cy) {
     final due = cy.due;
-    return due != null && due.compareTo(ymd(now)) >= 0 ? cy : null;
+    if (due == null) return 0;
+    return payments
+        .where((p) => p.cardId == c.id && p.dueDate == due)
+        .fold(0, (s, p) => s + p.amountCents);
   }
+
+  List<InvoicePayment> paymentsOf(CardAccount c, InvoiceCycle cy) {
+    final due = cy.due;
+    if (due == null) return const [];
+    return payments.where((p) => p.cardId == c.id && p.dueDate == due).toList();
+  }
+
+  /// Situação de uma fatura em [now]: aberta, a pagar (fechada, vencendo, vence
+  /// hoje, vencida), paga ou vazia.
+  InvoiceInfo invoiceInfo(CardAccount c, InvoiceCycle cy, DateTime now, {int offset = 0}) {
+    final today = ymd(now);
+    final total = invoiceOf(c, cy);
+    final paid = paidOf(c, cy);
+    final closed = cy.closing != null && cy.closing!.compareTo(today) <= 0;
+    int? days;
+    if (cy.due != null) {
+      DateTime utc(DateTime d) => DateTime.utc(d.year, d.month, d.day);
+      days = utc(parseYmd(cy.due!)).difference(utc(now)).inDays;
+    }
+    final InvoiceStatus status;
+    if (!closed) {
+      status = InvoiceStatus.open;
+    } else if (total == 0) {
+      status = InvoiceStatus.empty;
+    } else if (paid >= total) {
+      status = InvoiceStatus.paid;
+    } else if (days == null) {
+      status = InvoiceStatus.closed;
+    } else if (days < 0) {
+      status = InvoiceStatus.overdue;
+    } else if (days == 0) {
+      status = InvoiceStatus.dueToday;
+    } else if (days <= InvoiceInfo.soonDays) {
+      status = InvoiceStatus.dueSoon;
+    } else {
+      status = InvoiceStatus.closed;
+    }
+    return InvoiceInfo(
+        card: c, cycle: cy, total: total, paid: paid, status: status, daysToDue: days, offset: offset);
+  }
+
+  /// Faturas fechadas, acompanhadas e ainda não pagas, de todos os cartões,
+  /// da que vence primeiro para a que vence depois (as vencidas vêm antes).
+  List<InvoiceInfo> pendingInvoices(DateTime now) {
+    final out = <InvoiceInfo>[];
+    final from = trackedFrom ?? ymd(now);
+    for (final c in cards) {
+      if (c.isIncomplete) continue;
+      for (var k = -1; k >= -36; k--) {
+        final cy = cycleOf(c, now, offset: k);
+        final due = cy.due;
+        if (due == null || due.compareTo(from) < 0) break; // antes do acompanhamento
+        final info = invoiceInfo(c, cy, now, offset: k);
+        if (info.isPending) out.add(info);
+      }
+    }
+    out.sort((a, b) => a.cycle.due!.compareTo(b.cycle.due!));
+    return out;
+  }
+
+  /// Faturas de um cartão para mostrar: as fechadas ainda a pagar (da mais antiga
+  /// para a mais nova), a última fechada se já foi paga, e a aberta com as duas
+  /// seguintes.
+  List<InvoiceInfo> cardInvoices(CardAccount c, DateTime now) {
+    final out = <InvoiceInfo>[];
+    if (!c.isIncomplete) {
+      final from = trackedFrom ?? ymd(now);
+      for (var k = -1; k >= -36; k--) {
+        final cy = cycleOf(c, now, offset: k);
+        final due = cy.due;
+        if (due == null || due.compareTo(from) < 0) break;
+        final info = invoiceInfo(c, cy, now, offset: k);
+        if (info.isPending || (k == -1 && info.status == InvoiceStatus.paid)) out.insert(0, info);
+      }
+    }
+    for (var k = 0; k <= 2; k++) {
+      out.add(invoiceInfo(c, cycleOf(c, now, offset: k), now, offset: k));
+    }
+    return out;
+  }
+
+  /// A fatura que o cartão precisa pagar primeiro (a mais antiga em aberto).
+  InvoiceInfo? nextToPay(CardAccount c, DateTime now) =>
+      pendingInvoices(now).where((i) => i.card.id == c.id).firstOrNull;
+
+  /// Total ainda a pagar nas faturas fechadas.
+  int pendingTotal(DateTime now) =>
+      pendingInvoices(now).fold(0, (s, i) => s + i.remaining);
 
   /// Parcelas que estão nas faturas DEPOIS da aberta (a aberta e a fechada já
   /// aparecem nos seus próprios valores).
@@ -215,6 +369,7 @@ class Ledger {
       pay: first.pay,
       installments: parts.length > 1 ? first.installmentTotal : 1,
       complete: complete,
+      viaCard: first.viaCard,
     );
   }
 

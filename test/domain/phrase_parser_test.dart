@@ -101,6 +101,47 @@ void main() {
     expect(p('600 notebook no nubank').installments, 1);
   });
 
+  group('forma de pagamento: crédito, débito e dinheiro', () {
+    test('débito sem cartão: sai da conta', () {
+      final r = p('30 lanche no débito');
+      expect((r.pay, r.viaCard, r.installments), (payAccount, null, 1));
+      expect(r.desc, 'Lanche');
+    });
+    test('débito com cartão citado: sai da conta e guarda o cartão', () {
+      final r = p('30 lanche no débito do nubank');
+      expect((r.pay, r.viaCard), (payAccount, 'c1'));
+      expect(r.desc, 'Lanche');
+    });
+    test('"nubank no débito" (ordem trocada) também', () {
+      final r = p('45 mercado nubank débito');
+      expect((r.pay, r.viaCard), (payAccount, 'c1'));
+    });
+    test('dinheiro: não é conta nem cartão, nunca parcela', () {
+      final r = p('50 uber no dinheiro');
+      expect((r.pay, r.viaCard, r.installments), (payCash, null, 1));
+      expect(r.cat, 'Transporte');
+      expect(p('50 uber em 3x no dinheiro').installments, 1);
+    });
+    test('crédito explícito com cartão pelo nome', () {
+      final r = p('45 mercado no crédito do itaú');
+      expect((r.pay, r.viaCard), ('c2', null));
+    });
+    test('"crédito" sem nome usa o primeiro cartão', () {
+      expect(p('45 mercado no crédito').pay, 'c1');
+    });
+    test('débito vence o cartão citado e não parcela', () {
+      final r = p('600 notebook em 3x no débito do nubank');
+      expect((r.pay, r.viaCard, r.installments), (payAccount, 'c1', 1));
+    });
+    test('entrada ignora dinheiro e débito: continua na conta', () {
+      final r = p('recebi 100 em dinheiro');
+      expect((r.type, r.pay), (TxType.income, payAccount));
+    });
+    test('sem forma de pagamento: conta (débito), como antes', () {
+      expect(p('20 café').pay, payAccount);
+    });
+  });
+
   test('categoria padrão é Outros', () {
     expect(p('50 coisa').cat, 'Outros');
   });

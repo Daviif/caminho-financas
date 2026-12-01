@@ -52,7 +52,7 @@ class _TxDetail extends ConsumerWidget {
           const SizedBox(height: 12),
           _line('Categoria', tx.cat),
           _line(income ? 'Recebido em' : 'Pago com',
-              card != null ? '${card.name} (crédito)' : accountLabel(tx.type)),
+              card != null ? '${card.name} (crédito)' : paymentLabel(tx, l.cards)),
           if (card != null && tx.isExpense && !card.isIncomplete) ...[
             _line(tx.isInstallment ? 'Compra em' : 'Data',
                 dayLabel(purchase.complete ? purchase.date : tx.date)),

@@ -13,6 +13,7 @@ import '../../domain/models.dart';
 import '../ai/ai_server_sheet.dart';
 import '../cards/card_detail.dart';
 import '../cards/card_form.dart';
+import '../cards/pay_invoice_sheet.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -130,6 +131,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
           const SizedBox(height: 12),
         ],
+        ..._dueSection(l, now),
         for (final c in pend) _pending(c),
         const SizedBox(height: 16),
         _sectionHeader(
@@ -281,18 +283,78 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ),
       );
 
-  /// Cartão com a fatura que se paga agora (a fechada, até vencer; senão a
-  /// aberta) e o avanço do ciclo da fatura aberta.
+  /// Faturas fechadas ainda não pagas, de todos os cartões: vencidas primeiro.
+  List<Widget> _dueSection(Ledger l, DateTime now) {
+    final due = l.pendingInvoices(now);
+    if (due.isEmpty) return const [];
+    final total = due.fold(0, (s, i) => s + i.remaining);
+    return [
+      const SizedBox(height: 4),
+      _sectionHeader(
+        'Faturas a pagar',
+        Text(brl(total),
+            key: const Key('dueTotal'),
+            style: body(14, w: FontWeight.w700, color: AppColors.accent)),
+      ),
+      const SizedBox(height: 8),
+      for (final i in due)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: InkWell(
+            key: Key('due_${i.card.id}_${i.cycle.due}'),
+            borderRadius: BorderRadius.circular(18),
+            onTap: () => showPayInvoiceSheet(context, i),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                    color: i.status == InvoiceStatus.overdue
+                        ? const Color(0x80F2735F)
+                        : i.status == InvoiceStatus.dueToday || i.status == InvoiceStatus.dueSoon
+                            ? const Color(0x80F2B84B)
+                            : AppColors.line),
+              ),
+              child: Row(children: [
+                Container(
+                    width: 22, height: 15,
+                    decoration: BoxDecoration(color: Color(i.card.color), borderRadius: BorderRadius.circular(4))),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(i.card.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: body(15, w: FontWeight.w500)),
+                    Text('${invoiceStatusText(i)}${i.partial ? ' · parcial' : ''}',
+                        key: Key('dueStatus_${i.card.id}_${i.cycle.due}'),
+                        style: body(12, w: FontWeight.w500, color: invoiceStatusColor(i))),
+                  ]),
+                ),
+                const SizedBox(width: 8),
+                Text(brl(i.remaining), style: display(17)),
+                const Icon(Icons.chevron_right, color: AppColors.muted),
+              ]),
+            ),
+          ),
+        ),
+      const SizedBox(height: 8),
+    ];
+  }
+
+  /// Cartão com a fatura que precisa ser paga primeiro (ou, se não há nenhuma,
+  /// a aberta) e a situação dela.
   Widget _cardTile(Ledger l, CardAccount c, DateTime now) {
     final incomplete = c.isIncomplete;
     final open = Ledger.cycleOf(c, now);
-    final closed = l.closedInvoice(c, now);
-    final shown = closed ?? open;
+    final pending = l.nextToPay(c, now);
+    final prev = incomplete ? null : l.invoiceInfo(c, Ledger.cycleOf(c, now, offset: -1), now, offset: -1);
+    final prevPaid = prev != null && pending == null && prev.status == InvoiceStatus.paid;
     final label = incomplete
         ? 'Fatura estimada'
-        : closed != null
-            ? 'Fechada · vence ${dayMonthShort(closed.due!)}'
+        : pending != null
+            ? invoiceStatusText(pending)
             : 'Aberta · fecha ${dayMonthShort(open.closing ?? open.end)}';
+    final value = pending != null ? pending.remaining : l.invoice(c, now);
     final sub = incomplete
         ? 'Informar fechamento e vencimento'
         : 'Fecha dia ${c.closingDay} · vence dia ${c.dueDay}';
@@ -319,12 +381,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     style: body(14, w: FontWeight.w500))),
           ]),
           const SizedBox(height: 12),
-          Text(label, key: Key('cardLabel_${c.id}'), maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: body(12, color: AppColors.muted)),
-          Text(brl(l.invoiceOf(c, shown)), key: Key('invoice_${c.id}'), style: display(24)),
+          Text(label, key: Key('cardLabel_${c.id}'), maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: body(12, w: pending != null ? FontWeight.w700 : FontWeight.w400,
+                  color: pending != null ? invoiceStatusColor(pending) : AppColors.muted)),
+          Text(brl(value), key: Key('invoice_${c.id}'), style: display(24)),
           const SizedBox(height: 8),
-          if (closed != null)
-            Text('Aberta: ${brl(l.invoiceOf(c, open))}',
+          if (pending != null)
+            Text('Aberta: ${brl(l.invoice(c, now))}',
                 key: Key('cardOpen_${c.id}'), style: body(12, color: AppColors.muted))
           else
             Container(
@@ -338,6 +401,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         color: AppColors.accent, borderRadius: BorderRadius.circular(99))),
               ),
             ),
+          if (prevPaid) ...[
+            const SizedBox(height: 6),
+            Row(children: [
+              const Icon(Icons.check_circle, size: 14, color: AppColors.inn),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text('Fatura de ${dayMonthShort(prev.cycle.due!)} paga',
+                    key: Key('cardPaid_${c.id}'),
+                    style: body(12, color: AppColors.inn)),
+              ),
+            ]),
+          ],
           const SizedBox(height: 6),
           Text(sub,
               maxLines: 2,

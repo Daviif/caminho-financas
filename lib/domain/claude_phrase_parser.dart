@@ -124,7 +124,10 @@ class ClaudePhraseParser implements PhraseParser {
     final list = type == 'in' ? incomeCategories : expenseCategories;
     if (cat is! String || !list.any((c) => c.name == cat)) return null;
     final pay = type == 'in' ? payAccount : j['pay'];
-    if (pay is! String || (pay != payAccount && !cards.any((c) => c.id == pay))) return null;
+    if (pay is! String ||
+        (pay != payAccount && pay != payCash && !cards.any((c) => c.id == pay))) {
+      return null;
+    }
     final date = j['date'];
     if (date is! String || !_dateRe.hasMatch(date)) return null;
     try {
@@ -137,7 +140,7 @@ class ClaudePhraseParser implements PhraseParser {
     final inst = j['installments'];
     if (inst != null) {
       if (inst is! int || inst < 1 || inst > maxInstallments) return null;
-      installments = pay == payAccount ? 1 : inst;
+      installments = (pay == payAccount || pay == payCash) ? 1 : inst;
     }
     final d = j['desc'];
     final desc = d is String && d.trim().isNotEmpty ? d.trim() : cat;

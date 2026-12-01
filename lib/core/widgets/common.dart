@@ -58,7 +58,6 @@ class TxRowView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final card = cards.where((c) => c.id == tx.pay).firstOrNull;
     final income = tx.type == TxType.income;
     return InkWell(
       key: Key('tx_${tx.id}'),
@@ -76,7 +75,7 @@ class TxRowView extends StatelessWidget {
                   style: body(15, w: FontWeight.w500)),
               const SizedBox(height: 1),
               Text(
-                  '${tx.cat}${tx.isInstallment ? ' · ${tx.installmentNo}/${tx.installmentTotal}' : ''} · ${card?.name ?? accountLabel(tx.type)}',
+                  '${tx.cat}${tx.isInstallment ? ' · ${tx.installmentNo}/${tx.installmentTotal}' : ''} · ${paymentLabel(tx, cards)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: body(12, color: AppColors.muted)),
@@ -207,3 +206,36 @@ class _BrandMarkPainter extends CustomPainter {
   @override
   bool shouldRepaint(_BrandMarkPainter o) => false;
 }
+
+
+/// Texto curto da situação de uma fatura: "Vence em 3 dias", "Venceu há 2 dias"...
+String invoiceStatusText(InvoiceInfo i) {
+  String dias(int n) => n == 1 ? '1 dia' : '$n dias';
+  final due = i.cycle.due;
+  final dueTxt = due != null ? dayMonthShort(due) : '';
+  switch (i.status) {
+    case InvoiceStatus.open:
+      return 'Aberta · fecha ${dayMonthShort(i.cycle.closing ?? i.cycle.end)}';
+    case InvoiceStatus.empty:
+      return 'Sem compras';
+    case InvoiceStatus.paid:
+      return 'Paga · venceu $dueTxt';
+    case InvoiceStatus.overdue:
+      return 'Venceu há ${dias(-(i.daysToDue ?? 0))} · $dueTxt';
+    case InvoiceStatus.dueToday:
+      return 'Vence hoje · $dueTxt';
+    case InvoiceStatus.dueSoon:
+    case InvoiceStatus.closed:
+      return due == null
+          ? 'Fechada'
+          : 'Vence em ${dias(i.daysToDue ?? 0)} · $dueTxt';
+  }
+}
+
+/// Cor da situação: vermelho = venceu, âmbar = vencendo, verde = paga.
+Color invoiceStatusColor(InvoiceInfo i) => switch (i.status) {
+      InvoiceStatus.overdue => AppColors.out,
+      InvoiceStatus.dueToday || InvoiceStatus.dueSoon => AppColors.accent,
+      InvoiceStatus.paid => AppColors.inn,
+      _ => AppColors.muted,
+    };
