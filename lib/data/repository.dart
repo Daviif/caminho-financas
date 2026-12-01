@@ -7,6 +7,7 @@ import '../domain/installments.dart';
 import '../domain/ledger.dart';
 import '../domain/models.dart';
 import '../domain/seed.dart';
+import 'backup.dart';
 import 'db.dart';
 
 class LedgerRepository {
@@ -15,6 +16,12 @@ class LedgerRepository {
 
   final AppDatabase _db;
   final DateTime Function() _clock;
+
+  BackupCodec get _backup => BackupCodec(_db);
+  Future<String> exportBackup() => _backup.export(_clock());
+  Future<String> exportCsv() => _backup.exportCsv();
+  BackupSummary summarizeBackup(String text) => _backup.summarize(text);
+  Future<BackupSummary> restoreBackup(String text) => _backup.restore(text);
 
   Tx _tx(TxRow r) => Tx(
         id: r.id,

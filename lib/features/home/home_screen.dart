@@ -3,10 +3,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/backup_io.dart';
 import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../core/providers.dart';
 import '../../core/theme.dart';
+import '../../data/backup.dart';
 import '../../core/widgets/common.dart';
 import '../../domain/ledger.dart';
 import '../../domain/models.dart';
@@ -60,6 +62,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             onSelected: (v) {
               if (v == 'ai') {
                 showAiServerSheet(context);
+              } else if (v == 'backup') {
+                _exportBackup();
+              } else if (v == 'restore') {
+                _restoreBackup();
+              } else if (v == 'csv') {
+                _exportCsv();
               } else if (v == 'sample') {
                 _confirm(
                   'Carregar dados de exemplo?',
@@ -86,6 +94,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           ? 'Servidor de IA (desligado)'
                           : 'Servidor de IA (ligado)',
                       style: body(14))),
+              PopupMenuItem(value: 'backup', child: Text('Fazer backup', style: body(14))),
+              PopupMenuItem(value: 'restore', child: Text('Restaurar backup', style: body(14))),
+              PopupMenuItem(value: 'csv', child: Text('Exportar planilha (CSV)', style: body(14))),
               PopupMenuItem(value: 'sample', child: Text('Carregar dados de exemplo', style: body(14))),
               PopupMenuItem(
                   value: 'clear',
@@ -532,6 +543,57 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           child: Text(t, style: body(14, w: FontWeight.w500)),
         ),
       );
+
+  Future<void> _exportBackup() async {
+    final repo = ref.read(repositoryProvider);
+    final io = ref.read(backupIoProvider);
+    try {
+      final text = await repo.exportBackup();
+      await io.share(fileName: 'caminho-backup-${ymd(DateTime.now())}.json', content: text);
+    } on Object {
+      if (mounted) _toast('Não consegui gerar o backup');
+    }
+  }
+
+  Future<void> _exportCsv() async {
+    final repo = ref.read(repositoryProvider);
+    final io = ref.read(backupIoProvider);
+    try {
+      final text = await repo.exportCsv();
+      await io.share(fileName: 'caminho-lancamentos-${ymd(DateTime.now())}.csv', content: text);
+    } on Object {
+      if (mounted) _toast('Não consegui gerar a planilha');
+    }
+  }
+
+  Future<void> _restoreBackup() async {
+    final repo = ref.read(repositoryProvider);
+    final io = ref.read(backupIoProvider);
+    final String? text;
+    try {
+      text = await io.pickJson();
+    } on Object {
+      if (mounted) _toast('Não consegui abrir o arquivo');
+      return;
+    }
+    if (text == null) return;
+    final BackupSummary sum;
+    try {
+      sum = repo.summarizeBackup(text);
+    } on FormatException catch (e) {
+      if (mounted) _toast(e.message);
+      return;
+    }
+    if (!mounted) return;
+    await _confirm(
+      'Restaurar este backup?',
+      'O backup tem ${sum.transactions} lançamentos, ${sum.cards} cartões e ${sum.payments} pagamentos de fatura. '
+          'Tudo o que está no app agora será substituído.',
+      'Restaurar',
+      () => repo.restoreBackup(text!),
+      'Backup restaurado',
+    );
+  }
 
   Future<void> _confirm(String title, String msg, String action,
       Future<void> Function() run, String done) async {

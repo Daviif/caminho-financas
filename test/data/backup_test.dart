@@ -1,0 +1,134 @@
+import 'dart:convert';
+
+import 'package:caminho_financas/data/db.dart';
+import 'package:caminho_financas/data/repository.dart';
+import 'package:caminho_financas/domain/models.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  late AppDatabase db;
+  late LedgerRepository repo;
+
+  setUp(() {
+    db = AppDatabase(NativeDatabase.memory());
+    repo = LedgerRepository(db, clock: () => DateTime(2026, 3, 20));
+  });
+  tearDown(() => db.close());
+
+  Future<void> populate() async {
+    final card = await repo.addCard(name: 'Cartão Teste', closingDay: 12, dueDay: 20);
+    await repo.setOpenBalance(150000);
+    await repo.addPurchase(
+        date: '2026-03-05', type: TxType.expense, amountCents: 10000,
+        desc: '=cmd "x"', cat: 'Outros', pay: card, installments: 3);
+    await repo.addTx(
+        date: '2026-03-06', type: TxType.income, amountCents: 5000, desc: 'Salário', cat: 'Renda', pay: payAccount);
+    await repo.payInvoice(
+        cardId: card, dueDate: '2026-03-20', amountCents: 3000, paidDate: '2026-03-18', source: payAccount);
+  }
+
+  test('exportar e restaurar em outro banco devolve exatamente os mesmos dados', () async {
+    await populate();
+    final json = await repo.exportBackup();
+    final a = await repo.loadLedger();
+
+    final db2 = AppDatabase(NativeDatabase.memory());
+    addTearDown(db2.close);
+    final repo2 = LedgerRepository(db2, clock: () => DateTime(2026, 3, 20));
+    final sum = await repo2.restoreBackup(json);
+    final b = await repo2.loadLedger();
+
+    expect((sum.transactions, sum.cards, sum.payments), (a.tx.length, 1, 1));
+    expect(b.openBalanceCents, a.openBalanceCents);
+    expect(b.trackedFrom, a.trackedFrom);
+    expect(b.cards.map((c) => (c.id, c.name, c.closingDay, c.dueDay, c.color)).toList(),
+        a.cards.map((c) => (c.id, c.name, c.closingDay, c.dueDay, c.color)).toList());
+    String key(Tx t) =>
+        '${t.id}|${t.date}|${t.type.code}|${t.amountCents}|${t.desc}|${t.cat}|${t.pay}|'
+        '${t.installmentNo}/${t.installmentTotal}|${t.groupId}|${t.viaCard}';
+    expect(b.tx.map(key).toList(), a.tx.map(key).toList());
+    expect(b.payments.map((p) => '${p.id}|${p.amountCents}|${p.dueDate}|${p.source}').toList(),
+        a.payments.map((p) => '${p.id}|${p.amountCents}|${p.dueDate}|${p.source}').toList());
+    expect(b.balance(), a.balance());
+  });
+
+  test('restaurar substitui o que já existe e mantém o servidor de IA', () async {
+    await populate();
+    final json = await repo.exportBackup();
+    await repo.clearAll();
+    await repo.addTx(
+        date: '2026-03-01', type: TxType.expense, amountCents: 100, desc: 'Lixo', cat: 'Outros', pay: payAccount);
+    await repo.saveAiConfig('https://meu.workers.dev', 'segredo');
+
+    await repo.restoreBackup(json);
+    final l = await repo.loadLedger();
+    expect(l.tx.any((t) => t.desc == 'Lixo'), isFalse);
+    expect(l.tx.length, 4); // 3 parcelas + 1 entrada
+    expect(l.ai?.url, 'https://meu.workers.dev');
+    expect(l.ai?.token, 'segredo');
+  });
+
+  test('o backup não leva o servidor de IA nem o token', () async {
+    await repo.saveAiConfig('https://meu.workers.dev', 'segredo');
+    final json = await repo.exportBackup();
+    expect(json.contains('segredo'), isFalse);
+    expect(json.contains('workers.dev'), isFalse);
+  });
+
+  group('arquivos inválidos', () {
+    Future<void> rejects(String text, String part) async {
+      await populate();
+      final before = (await repo.loadLedger()).tx.length;
+      await expectLater(repo.restoreBackup(text),
+          throwsA(isA<FormatException>().having((e) => e.message, 'msg', contains(part))));
+      // nada mudou
+      expect((await repo.loadLedger()).tx.length, before);
+    }
+
+    Map<String, Object?> good() => {
+          'app': 'caminho-financas', 'version': 1, 'openBalanceCents': 0,
+          'cards': <Object?>[], 'transactions': <Object?>[], 'payments': <Object?>[],
+        };
+    Map<String, Object?> tx([Map<String, Object?> over = const {}]) => {
+          'id': 1, 'date': '2026-03-01', 'type': 'out', 'amountCents': 100,
+          'description': 'x', 'category': 'y', 'pay': 'acc',
+          'installmentNo': 1, 'installmentTotal': 1, ...over,
+        };
+
+    test('não é JSON', () => rejects('isto não é json', 'JSON'));
+    test('de outro app', () => rejects(jsonEncode({...good(), 'app': 'outro'}), 'não é um backup'));
+    test('versão mais nova', () => rejects(jsonEncode({...good(), 'version': 99}), 'mais nova'));
+    test('sem lista de lançamentos', () {
+      final g = good()..remove('transactions');
+      return rejects(jsonEncode(g), 'transactions');
+    });
+    test('data fora do formato', () => rejects(
+        jsonEncode({...good(), 'transactions': [tx({'date': '01/03/2026'})]}), 'AAAA-MM-DD'));
+    test('tipo desconhecido', () => rejects(
+        jsonEncode({...good(), 'transactions': [tx({'type': 'xx'})]}), 'tipo'));
+    test('valor que não é inteiro', () => rejects(
+        jsonEncode({...good(), 'transactions': [tx({'amountCents': 1.5})]}), 'inteiro'));
+    test('parcela maior que o total', () => rejects(
+        jsonEncode({...good(), 'transactions': [tx({'installmentNo': 4, 'installmentTotal': 3})]}), 'parcela'));
+    test('ids repetidos', () => rejects(
+        jsonEncode({...good(), 'transactions': [tx(), tx()]}), 'repetido'));
+    test('dia de cartão fora de 1 a 31', () => rejects(
+        jsonEncode({...good(), 'cards': [{'id': 'c', 'name': 'x', 'closingDay': 40, 'dueDay': 5, 'color': 1}]}),
+        '1 a 31'));
+  });
+
+  test('CSV: ordenado, com vírgula decimal e sem executar fórmulas', () async {
+    await populate();
+    final csv = await repo.exportCsv();
+    final lines = const LineSplitter().convert(csv.replaceFirst('﻿', ''));
+    expect(lines.first, 'data;tipo;valor;descricao;categoria;pagamento;parcela');
+    expect(lines.length, 5); // cabeçalho + 4 lançamentos
+    expect(lines.any((l) => l.contains("\"'=cmd \"\"x") && l.contains(';33,34;')),
+        isTrue);
+    expect(lines.any((l) => l.contains(';entrada;50,00;"Salário"')), isTrue);
+    expect(lines.any((l) => l.endsWith(';1/3')), isTrue);
+    final dates = lines.skip(1).map((l) => l.split(';').first).toList();
+    expect(dates, [...dates]..sort());
+  });
+}

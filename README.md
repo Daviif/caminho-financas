@@ -24,6 +24,9 @@ rastreamento.
 - **Formas de pagamento:** crédito (vai para a fatura), débito (sai do saldo na hora, com ou sem o
   cartão usado) e dinheiro (conta no mês, sem mexer no saldo da conta).
 - **Compras parceladas** no crédito, de 2x a 24x, uma parcela por fatura.
+- **Backup e exportação** (menu `⋯`): *Fazer backup* gera um arquivo `.json` que você guarda em Arquivos, iCloud
+  ou AirDrop; *Restaurar backup* troca tudo pelos dados do arquivo (valida antes, e se algo estiver errado nada
+  muda). *Exportar planilha (CSV)* abre no Excel/Numbers. O backup **não** inclui o servidor de IA nem o token.
 - **Frase por IA (opcional):** um backend próprio chama a Claude API; sem ele, o
   app usa regras locais e funciona offline do mesmo jeito.
 
@@ -73,6 +76,8 @@ SideStore/AltStore assina no seu aparelho com o seu Apple ID.
 - Nenhum dado financeiro sai do aparelho. A única chamada de rede é a frase por
   IA, **desligada por padrão**; quando ligada, só o texto da frase e os nomes dos
   seus cartões são enviados ao seu backend.
+- O arquivo de backup tem seus dados financeiros em texto puro: guarde-o em um lugar seu e não o
+  publique. O app não deixa cópia dele no aparelho depois de compartilhar.
 - Relatar vulnerabilidades: [SECURITY.md](SECURITY.md).
 
 ## Créditos

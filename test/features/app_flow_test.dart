@@ -1,4 +1,5 @@
 import 'package:caminho_financas/app.dart';
+import 'package:caminho_financas/core/backup_io.dart';
 import 'package:caminho_financas/core/providers.dart';
 import 'package:caminho_financas/core/widgets/common.dart';
 import 'package:caminho_financas/data/db.dart';
@@ -16,6 +17,17 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import '../support/fonts.dart';
+
+class FakeIo implements BackupIo {
+  FakeIo([this.toPick]);
+  String? toPick;
+  final shared = <(String, String)>[];
+  @override
+  Future<void> share({required String fileName, required String content}) async =>
+      shared.add((fileName, content));
+  @override
+  Future<String?> pickJson() async => toPick;
+}
 
 void main() {
   setUpAll(loadTestFonts);
@@ -39,7 +51,7 @@ void main() {
 
   Future<void> pumpApp(WidgetTester t,
       {String location = '/', Future<void> Function()? before, bool seed = true,
-      http.Client? client}) async {
+      http.Client? client, BackupIo? io}) async {
     await t.binding.setSurfaceSize(const Size(400, 1600));
     await t.runAsync(() async {
       if (seed) await repo.seedIfEmpty();
@@ -49,6 +61,7 @@ void main() {
       overrides: [
         databaseProvider.overrideWithValue(db),
         if (client != null) httpClientProvider.overrideWithValue(client),
+        if (io != null) backupIoProvider.overrideWithValue(io),
       ],
       child: CaminhoApp(initialLocation: location),
     ));
@@ -215,6 +228,59 @@ void main() {
     expect(t.widget<Text>(find.byKey(const Key('balance'))).data, 'R\$ 1.000,00');
     final l = (await t.runAsync(() => repo.loadLedger()))!;
     expect(l.tx, isNotEmpty); // lançamentos preservados
+  });
+
+  testWidgets('Fazer backup compartilha um JSON com os dados', (t) async {
+    final io = FakeIo();
+    await pumpApp(t, io: io);
+    await openAiSheet(t, 'Fazer backup');
+    await t.pumpAndSettle();
+    expect(io.shared, hasLength(1));
+    expect(io.shared.single.$1, matches(RegExp(r'^caminho-backup-\d{4}-\d{2}-\d{2}\.json$')));
+    expect(jsonDecode(io.shared.single.$2)['app'], 'caminho-financas');
+  });
+
+  testWidgets('Restaurar backup: mostra o resumo, pede confirmação e substitui os dados', (t) async {
+    final io = FakeIo();
+    await pumpApp(t, io: io); // exemplo
+    final backup = (await t.runAsync(() => repo.exportBackup()))!;
+    final n = (await t.runAsync(() => repo.loadLedger()))!.tx.length;
+    await t.runAsync(() => repo.clearAll());
+    await t.pumpAndSettle();
+    io.toPick = backup;
+
+    await openAiSheet(t, 'Restaurar backup');
+    expect(find.textContaining('$n lançamentos'), findsOneWidget);
+    // cancelar não restaura
+    await t.tap(find.text('Cancelar'));
+    await t.pumpAndSettle();
+    expect((await t.runAsync(() => repo.loadLedger()))!.tx, isEmpty);
+
+    await openAiSheet(t, 'Restaurar backup');
+    await t.tap(find.byKey(const Key('confirmYes')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pumpAndSettle();
+    expect((await t.runAsync(() => repo.loadLedger()))!.tx.length, n);
+    expect(find.text('Backup restaurado'), findsOneWidget);
+  });
+
+  testWidgets('Restaurar um arquivo inválido avisa e não mexe nos dados', (t) async {
+    final io = FakeIo('{"app":"outro"}');
+    await pumpApp(t, io: io);
+    final n = (await t.runAsync(() => repo.loadLedger()))!.tx.length;
+    await openAiSheet(t, 'Restaurar backup');
+    expect(find.textContaining('não é um backup do Caminho Finanças'), findsOneWidget);
+    expect(find.byKey(const Key('confirmYes')), findsNothing);
+    expect((await t.runAsync(() => repo.loadLedger()))!.tx.length, n);
+  });
+
+  testWidgets('Restaurar e cancelar o seletor não faz nada', (t) async {
+    final io = FakeIo(null);
+    await pumpApp(t, io: io);
+    final n = (await t.runAsync(() => repo.loadLedger()))!.tx.length;
+    await openAiSheet(t, 'Restaurar backup');
+    expect(find.byKey(const Key('confirmYes')), findsNothing);
+    expect((await t.runAsync(() => repo.loadLedger()))!.tx.length, n);
   });
 
   testWidgets('Apagar todos os dados pede confirmação e esvazia o app', (t) async {
