@@ -52,13 +52,7 @@ jobs:
           ruby tools/add_widget_target.rb ios/Runner.xcodeproj
 
       - name: Build sem assinatura
-        env:
-          PHRASE_API_URL: ${{ secrets.PHRASE_API_URL }}
-          PHRASE_API_TOKEN: ${{ secrets.PHRASE_API_TOKEN }}
-        run: |
-          flutter build ios --release --no-codesign \
-            --dart-define=PHRASE_API_URL="$PHRASE_API_URL" \
-            --dart-define=PHRASE_API_TOKEN="$PHRASE_API_TOKEN"
+        run: flutter build ios --release --no-codesign
 
       - name: Empacotar IPA
         run: |

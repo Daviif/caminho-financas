@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/db.dart';
 import '../data/repository.dart';
 import '../domain/ledger.dart';
+import 'package:http/http.dart' as http;
+
+import '../domain/ai_config.dart';
 import '../domain/claude_phrase_parser.dart';
 import '../domain/phrase_parser.dart';
 
@@ -15,16 +18,29 @@ final repositoryProvider =
 final ledgerProvider = StreamProvider<Ledger>(
     (ref) => ref.watch(repositoryProvider).watchLedger());
 
-/// Defina no build: --dart-define=PHRASE_API_URL=https://...  (e opcionalmente
-/// --dart-define=PHRASE_API_TOKEN=...). Sem URL, usa só as regras locais.
-const _phraseUrl = String.fromEnvironment('PHRASE_API_URL');
-const _phraseToken = String.fromEnvironment('PHRASE_API_TOKEN');
+/// Cliente HTTP único do app. Os testes trocam por um falso.
+final httpClientProvider = Provider<http.Client>((ref) {
+  final c = http.Client();
+  ref.onDispose(c.close);
+  return c;
+});
 
+/// Servidor de IA configurado pelo usuário neste aparelho (nulo = desligado).
+/// Vem do mesmo fluxo do [ledgerProvider], sem abrir outro fluxo no banco.
+final aiConfigProvider = Provider<AiConfig?>((ref) => ref.watch(ledgerProvider).value?.ai);
+
+/// Sem servidor de IA configurado, usa só as regras locais (funciona offline).
+/// Com servidor, a IA tenta primeiro e as regras ficam de reserva.
 final phraseParserProvider = Provider<PhraseParser>((ref) {
   final rules = RulePhraseParser();
-  if (_phraseUrl.isEmpty) return rules;
+  final cfg = ref.watch(aiConfigProvider);
+  if (cfg == null) return rules;
   return ClaudePhraseParser(
-      endpoint: Uri.parse(_phraseUrl), token: _phraseToken, fallback: rules);
+    endpoint: Uri.parse(cfg.url),
+    token: cfg.token,
+    fallback: rules,
+    client: ref.watch(httpClientProvider),
+  );
 });
 
 /// Mês exibido no Início e em Gastos (YYYY-MM).

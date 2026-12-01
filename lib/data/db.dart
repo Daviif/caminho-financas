@@ -34,6 +34,9 @@ class Cards extends Table {
 class Settings extends Table {
   IntColumn get id => integer()();
   IntColumn get openBalanceCents => integer().withDefault(const Constant(0))();
+  // Servidor de IA configurado pelo usuário, só neste aparelho (schema v3).
+  TextColumn get phraseUrl => text().nullable()();
+  TextColumn get phraseToken => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -44,7 +47,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -56,6 +59,10 @@ class AppDatabase extends _$AppDatabase {
             await m.addColumn(transactions, transactions.installmentNo);
             await m.addColumn(transactions, transactions.installmentTotal);
             await m.addColumn(transactions, transactions.groupId);
+          }
+          if (from < 3) {
+            await m.addColumn(settings, settings.phraseUrl);
+            await m.addColumn(settings, settings.phraseToken);
           }
         },
       );

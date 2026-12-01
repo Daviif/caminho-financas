@@ -46,8 +46,8 @@ dart run build_runner build   # gera lib/data/db.g.dart
 flutter test
 flutter run
 ```
-Frase por IA: `flutter run --dart-define=PHRASE_API_URL=https://seu-backend`
-(veja [backend/README.md](backend/README.md)).
+Frase por IA: configurada **dentro do app** (menu ⋯ → Servidor de IA), sem
+segredos no build. Veja [backend/README.md](backend/README.md).
 
 ## Instalar no iPhone sem App Store
 Veja [IOS.md](IOS.md): o GitHub Actions gera um IPA sem assinatura e o

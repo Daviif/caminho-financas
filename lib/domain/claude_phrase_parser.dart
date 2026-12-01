@@ -8,6 +8,20 @@ import 'installments.dart';
 import 'models.dart';
 import 'phrase_parser.dart';
 
+class AiException implements Exception {
+  AiException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+class AiCheck {
+  const AiCheck(this.ok, this.message, {this.sample});
+  final bool ok;
+  final String message;
+  final ParsedPhrase? sample;
+}
+
 /// Interpreta a frase via backend (que chama a Claude API). Qualquer falha
 /// (offline, timeout, resposta inválida) cai nas regras locais.
 class ClaudePhraseParser implements PhraseParser {
@@ -31,7 +45,29 @@ class ClaudePhraseParser implements PhraseParser {
   @override
   Future<ParsedPhrase?> parse(String text, List<CardAccount> cards) async {
     try {
-      final res = await _client
+      return await _call(text, cards);
+    } catch (_) {
+      // offline, timeout, resposta inválida...: usa as regras locais
+      return fallback.parse(text, cards);
+    }
+  }
+
+  /// Testa o servidor sem cair nas regras: diz se funcionou ou o motivo da falha.
+  Future<AiCheck> check(List<CardAccount> cards, {String sample = '20 café'}) async {
+    try {
+      final p = await _call(sample, cards);
+      return AiCheck(true, 'Funcionou', sample: p);
+    } on AiException catch (e) {
+      return AiCheck(false, e.message);
+    } catch (_) {
+      return const AiCheck(false, 'Algo inesperado aconteceu ao falar com o servidor.');
+    }
+  }
+
+  Future<ParsedPhrase> _call(String text, List<CardAccount> cards) async {
+    final http.Response res;
+    try {
+      res = await _client
           .post(
             endpoint,
             headers: {
@@ -45,14 +81,34 @@ class ClaudePhraseParser implements PhraseParser {
             }),
           )
           .timeout(timeout);
-      if (res.statusCode == 200) {
-        final p = validate(jsonDecode(utf8.decode(res.bodyBytes)), cards);
-        if (p != null) return p;
-      }
+    } on TimeoutException {
+      throw AiException('O servidor não respondeu a tempo.');
     } catch (_) {
-      // offline, timeout, JSON inválido...
+      throw AiException('Não consegui conectar. Confira o endereço e a internet.');
     }
-    return fallback.parse(text, cards);
+    switch (res.statusCode) {
+      case 200:
+        break;
+      case 401 || 403:
+        throw AiException('O servidor recusou o token (${res.statusCode}). Confira o token.');
+      case 404:
+        throw AiException('Endereço não encontrado (404). Confira a URL.');
+      case 422:
+        throw AiException('O servidor respondeu, mas a IA não entendeu a frase de teste (422).');
+      case 429:
+        throw AiException('Limite de uso atingido (429). Tente de novo mais tarde.');
+      default:
+        throw AiException('O servidor ou a Claude API falhou (código ${res.statusCode}).');
+    }
+    Object? json;
+    try {
+      json = jsonDecode(utf8.decode(res.bodyBytes));
+    } catch (_) {
+      throw AiException('Resposta inválida do servidor.');
+    }
+    final p = validate(json, cards);
+    if (p == null) throw AiException('O servidor respondeu algo fora do formato esperado.');
+    return p;
   }
 
   static final _dateRe = RegExp(r'^\d{4}-\d{2}-\d{2}$');

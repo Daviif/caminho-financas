@@ -990,8 +990,35 @@ class $SettingsTable extends Settings
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _phraseUrlMeta = const VerificationMeta(
+    'phraseUrl',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, openBalanceCents];
+  late final GeneratedColumn<String> phraseUrl = GeneratedColumn<String>(
+    'phrase_url',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _phraseTokenMeta = const VerificationMeta(
+    'phraseToken',
+  );
+  @override
+  late final GeneratedColumn<String> phraseToken = GeneratedColumn<String>(
+    'phrase_token',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    openBalanceCents,
+    phraseUrl,
+    phraseToken,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -1016,6 +1043,21 @@ class $SettingsTable extends Settings
         ),
       );
     }
+    if (data.containsKey('phrase_url')) {
+      context.handle(
+        _phraseUrlMeta,
+        phraseUrl.isAcceptableOrUnknown(data['phrase_url']!, _phraseUrlMeta),
+      );
+    }
+    if (data.containsKey('phrase_token')) {
+      context.handle(
+        _phraseTokenMeta,
+        phraseToken.isAcceptableOrUnknown(
+          data['phrase_token']!,
+          _phraseTokenMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1033,6 +1075,14 @@ class $SettingsTable extends Settings
         DriftSqlType.int,
         data['${effectivePrefix}open_balance_cents'],
       )!,
+      phraseUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}phrase_url'],
+      ),
+      phraseToken: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}phrase_token'],
+      ),
     );
   }
 
@@ -1045,12 +1095,25 @@ class $SettingsTable extends Settings
 class SettingsRow extends DataClass implements Insertable<SettingsRow> {
   final int id;
   final int openBalanceCents;
-  const SettingsRow({required this.id, required this.openBalanceCents});
+  final String? phraseUrl;
+  final String? phraseToken;
+  const SettingsRow({
+    required this.id,
+    required this.openBalanceCents,
+    this.phraseUrl,
+    this.phraseToken,
+  });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['id'] = Variable<int>(id);
     map['open_balance_cents'] = Variable<int>(openBalanceCents);
+    if (!nullToAbsent || phraseUrl != null) {
+      map['phrase_url'] = Variable<String>(phraseUrl);
+    }
+    if (!nullToAbsent || phraseToken != null) {
+      map['phrase_token'] = Variable<String>(phraseToken);
+    }
     return map;
   }
 
@@ -1058,6 +1121,12 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
     return SettingsCompanion(
       id: Value(id),
       openBalanceCents: Value(openBalanceCents),
+      phraseUrl: phraseUrl == null && nullToAbsent
+          ? const Value.absent()
+          : Value(phraseUrl),
+      phraseToken: phraseToken == null && nullToAbsent
+          ? const Value.absent()
+          : Value(phraseToken),
     );
   }
 
@@ -1069,6 +1138,8 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
     return SettingsRow(
       id: serializer.fromJson<int>(json['id']),
       openBalanceCents: serializer.fromJson<int>(json['openBalanceCents']),
+      phraseUrl: serializer.fromJson<String?>(json['phraseUrl']),
+      phraseToken: serializer.fromJson<String?>(json['phraseToken']),
     );
   }
   @override
@@ -1077,12 +1148,21 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
     return <String, dynamic>{
       'id': serializer.toJson<int>(id),
       'openBalanceCents': serializer.toJson<int>(openBalanceCents),
+      'phraseUrl': serializer.toJson<String?>(phraseUrl),
+      'phraseToken': serializer.toJson<String?>(phraseToken),
     };
   }
 
-  SettingsRow copyWith({int? id, int? openBalanceCents}) => SettingsRow(
+  SettingsRow copyWith({
+    int? id,
+    int? openBalanceCents,
+    Value<String?> phraseUrl = const Value.absent(),
+    Value<String?> phraseToken = const Value.absent(),
+  }) => SettingsRow(
     id: id ?? this.id,
     openBalanceCents: openBalanceCents ?? this.openBalanceCents,
+    phraseUrl: phraseUrl.present ? phraseUrl.value : this.phraseUrl,
+    phraseToken: phraseToken.present ? phraseToken.value : this.phraseToken,
   );
   SettingsRow copyWithCompanion(SettingsCompanion data) {
     return SettingsRow(
@@ -1090,6 +1170,10 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
       openBalanceCents: data.openBalanceCents.present
           ? data.openBalanceCents.value
           : this.openBalanceCents,
+      phraseUrl: data.phraseUrl.present ? data.phraseUrl.value : this.phraseUrl,
+      phraseToken: data.phraseToken.present
+          ? data.phraseToken.value
+          : this.phraseToken,
     );
   }
 
@@ -1097,46 +1181,67 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
   String toString() {
     return (StringBuffer('SettingsRow(')
           ..write('id: $id, ')
-          ..write('openBalanceCents: $openBalanceCents')
+          ..write('openBalanceCents: $openBalanceCents, ')
+          ..write('phraseUrl: $phraseUrl, ')
+          ..write('phraseToken: $phraseToken')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, openBalanceCents);
+  int get hashCode => Object.hash(id, openBalanceCents, phraseUrl, phraseToken);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is SettingsRow &&
           other.id == this.id &&
-          other.openBalanceCents == this.openBalanceCents);
+          other.openBalanceCents == this.openBalanceCents &&
+          other.phraseUrl == this.phraseUrl &&
+          other.phraseToken == this.phraseToken);
 }
 
 class SettingsCompanion extends UpdateCompanion<SettingsRow> {
   final Value<int> id;
   final Value<int> openBalanceCents;
+  final Value<String?> phraseUrl;
+  final Value<String?> phraseToken;
   const SettingsCompanion({
     this.id = const Value.absent(),
     this.openBalanceCents = const Value.absent(),
+    this.phraseUrl = const Value.absent(),
+    this.phraseToken = const Value.absent(),
   });
   SettingsCompanion.insert({
     this.id = const Value.absent(),
     this.openBalanceCents = const Value.absent(),
+    this.phraseUrl = const Value.absent(),
+    this.phraseToken = const Value.absent(),
   });
   static Insertable<SettingsRow> custom({
     Expression<int>? id,
     Expression<int>? openBalanceCents,
+    Expression<String>? phraseUrl,
+    Expression<String>? phraseToken,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (openBalanceCents != null) 'open_balance_cents': openBalanceCents,
+      if (phraseUrl != null) 'phrase_url': phraseUrl,
+      if (phraseToken != null) 'phrase_token': phraseToken,
     });
   }
 
-  SettingsCompanion copyWith({Value<int>? id, Value<int>? openBalanceCents}) {
+  SettingsCompanion copyWith({
+    Value<int>? id,
+    Value<int>? openBalanceCents,
+    Value<String?>? phraseUrl,
+    Value<String?>? phraseToken,
+  }) {
     return SettingsCompanion(
       id: id ?? this.id,
       openBalanceCents: openBalanceCents ?? this.openBalanceCents,
+      phraseUrl: phraseUrl ?? this.phraseUrl,
+      phraseToken: phraseToken ?? this.phraseToken,
     );
   }
 
@@ -1149,6 +1254,12 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
     if (openBalanceCents.present) {
       map['open_balance_cents'] = Variable<int>(openBalanceCents.value);
     }
+    if (phraseUrl.present) {
+      map['phrase_url'] = Variable<String>(phraseUrl.value);
+    }
+    if (phraseToken.present) {
+      map['phrase_token'] = Variable<String>(phraseToken.value);
+    }
     return map;
   }
 
@@ -1156,7 +1267,9 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
   String toString() {
     return (StringBuffer('SettingsCompanion(')
           ..write('id: $id, ')
-          ..write('openBalanceCents: $openBalanceCents')
+          ..write('openBalanceCents: $openBalanceCents, ')
+          ..write('phraseUrl: $phraseUrl, ')
+          ..write('phraseToken: $phraseToken')
           ..write(')'))
         .toString();
   }
@@ -1684,10 +1797,14 @@ typedef $$CardsTableProcessedTableManager =
 typedef $$SettingsTableCreateCompanionBuilder = SettingsCompanion Function({
   Value<int> id,
   Value<int> openBalanceCents,
+  Value<String?> phraseUrl,
+  Value<String?> phraseToken,
 });
 typedef $$SettingsTableUpdateCompanionBuilder = SettingsCompanion Function({
   Value<int> id,
   Value<int> openBalanceCents,
+  Value<String?> phraseUrl,
+  Value<String?> phraseToken,
 });
 
 class $$SettingsTableFilterComposer
@@ -1706,6 +1823,16 @@ class $$SettingsTableFilterComposer
 
   ColumnFilters<int> get openBalanceCents => $composableBuilder(
     column: $table.openBalanceCents,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get phraseUrl => $composableBuilder(
+    column: $table.phraseUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get phraseToken => $composableBuilder(
+    column: $table.phraseToken,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -1728,6 +1855,16 @@ class $$SettingsTableOrderingComposer
     column: $table.openBalanceCents,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get phraseUrl => $composableBuilder(
+    column: $table.phraseUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get phraseToken => $composableBuilder(
+    column: $table.phraseToken,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$SettingsTableAnnotationComposer
@@ -1744,6 +1881,14 @@ class $$SettingsTableAnnotationComposer
 
   GeneratedColumn<int> get openBalanceCents => $composableBuilder(
     column: $table.openBalanceCents,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get phraseUrl =>
+      $composableBuilder(column: $table.phraseUrl, builder: (column) => column);
+
+  GeneratedColumn<String> get phraseToken => $composableBuilder(
+    column: $table.phraseToken,
     builder: (column) => column,
   );
 }
@@ -1777,17 +1922,29 @@ class $$SettingsTableTableManager
               $$SettingsTableOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () =>
               $$SettingsTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback: ({
-            Value<int> id = const Value.absent(),
-            Value<int> openBalanceCents = const Value.absent(),
-          }) => SettingsCompanion(id: id, openBalanceCents: openBalanceCents),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<int> openBalanceCents = const Value.absent(),
+                Value<String?> phraseUrl = const Value.absent(),
+                Value<String?> phraseToken = const Value.absent(),
+              }) => SettingsCompanion(
+                id: id,
+                openBalanceCents: openBalanceCents,
+                phraseUrl: phraseUrl,
+                phraseToken: phraseToken,
+              ),
           createCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
                 Value<int> openBalanceCents = const Value.absent(),
+                Value<String?> phraseUrl = const Value.absent(),
+                Value<String?> phraseToken = const Value.absent(),
               }) => SettingsCompanion.insert(
                 id: id,
                 openBalanceCents: openBalanceCents,
+                phraseUrl: phraseUrl,
+                phraseToken: phraseToken,
               ),
           withReferenceMapper: (p0) => p0
               .map(

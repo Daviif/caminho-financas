@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:drift/drift.dart';
 
+import '../domain/ai_config.dart';
 import '../domain/installments.dart';
 import '../domain/ledger.dart';
 import '../domain/models.dart';
@@ -82,6 +83,7 @@ class LedgerRepository {
       tx: txs.map(_tx).toList(),
       cards: cards.map(_card).toList(),
       openBalanceCents: s?.openBalanceCents ?? 0,
+      ai: _ai(s),
     );
   }
 
@@ -231,12 +233,38 @@ class LedgerRepository {
         SettingsCompanion.insert(id: const Value(1), openBalanceCents: Value(cents)));
   }
 
-  /// Apaga todos os dados do aparelho: lançamentos, cartões e saldo inicial.
+  AiConfig? _ai(SettingsRow? r) {
+    final u = r?.phraseUrl;
+    if (u == null || u.isEmpty) return null;
+    return AiConfig(url: u, token: r?.phraseToken ?? '');
+  }
+
+  Future<AiConfig?> loadAiConfig() async =>
+      _ai(await (_db.select(_db.settings)..where((t) => t.id.equals(1))).getSingleOrNull());
+
+  /// Salva o servidor de IA. Não mexe no saldo nem em nenhum outro dado.
+  Future<void> saveAiConfig(String url, String token) async {
+    final err = validateAiUrl(url);
+    if (err != null) throw ArgumentError(err);
+    await _db.into(_db.settings).insertOnConflictUpdate(SettingsCompanion(
+        id: const Value(1), phraseUrl: Value(url.trim()), phraseToken: Value(token.trim())));
+  }
+
+  /// Desliga a IA: volta a usar só as regras locais.
+  Future<void> clearAiConfig() async {
+    await (_db.update(_db.settings)..where((t) => t.id.equals(1)))
+        .write(const SettingsCompanion(phraseUrl: Value(null), phraseToken: Value(null)));
+  }
+
+  /// Apaga os dados financeiros do aparelho: lançamentos, cartões e saldo
+  /// inicial. A configuração do servidor de IA é mantida.
   Future<void> clearAll() async {
     await _db.transaction(() async {
       await _db.delete(_db.transactions).go();
       await _db.delete(_db.cards).go();
-      await _db.delete(_db.settings).go();
+      // O saldo volta a zero, mas o servidor de IA configurado é mantido.
+      await (_db.update(_db.settings)..where((t) => t.id.equals(1)))
+          .write(const SettingsCompanion(openBalanceCents: Value(0)));
     });
   }
 
@@ -246,7 +274,6 @@ class LedgerRepository {
     await _db.transaction(() async {
       await _db.delete(_db.transactions).go();
       await _db.delete(_db.cards).go();
-      await _db.delete(_db.settings).go();
       await _db.batch((b) {
         b.insertAll(_db.transactions, [
           for (final t in seed.tx)
@@ -268,10 +295,10 @@ class LedgerRepository {
                 dueDay: Value(c.dueDay),
                 color: Value(c.color))
         ]);
-        b.insert(
-            _db.settings,
-            SettingsCompanion.insert(
-                id: const Value(1), openBalanceCents: Value(seed.openBalanceCents)));
+        b.insertAllOnConflictUpdate(_db.settings, [
+          SettingsCompanion.insert(
+              id: const Value(1), openBalanceCents: Value(seed.openBalanceCents))
+        ]);
       });
     });
   }

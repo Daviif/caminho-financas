@@ -3,11 +3,15 @@ import 'package:caminho_financas/core/providers.dart';
 import 'package:caminho_financas/data/db.dart';
 import 'package:caminho_financas/data/repository.dart';
 import 'package:caminho_financas/domain/models.dart';
+import 'dart:convert';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import '../support/fonts.dart';
 
@@ -32,14 +36,18 @@ void main() {
   }
 
   Future<void> pumpApp(WidgetTester t,
-      {String location = '/', Future<void> Function()? before, bool seed = true}) async {
+      {String location = '/', Future<void> Function()? before, bool seed = true,
+      http.Client? client}) async {
     await t.binding.setSurfaceSize(const Size(400, 1600));
     await t.runAsync(() async {
       if (seed) await repo.seedIfEmpty();
       await before?.call();
     });
     await t.pumpWidget(ProviderScope(
-      overrides: [databaseProvider.overrideWithValue(db)],
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        if (client != null) httpClientProvider.overrideWithValue(client),
+      ],
       child: CaminhoApp(initialLocation: location),
     ));
     await settle(t);
@@ -51,6 +59,121 @@ void main() {
     await t.tap(f);
     await t.pump();
   }
+
+  http.Response aiJson(Map<String, Object?> m) =>
+      http.Response.bytes(utf8.encode(jsonEncode(m)), 200);
+  const aiOk = {
+    'type': 'out', 'amountCents': 2000, 'cat': 'Alimentação',
+    'pay': 'acc', 'date': '2026-03-01', 'desc': 'Café IA',
+  };
+
+  Future<void> openAiSheet(WidgetTester t, String menuLabel) async {
+    await tapVisible(t, find.byKey(const Key('moreMenu')));
+    await t.pumpAndSettle();
+    await t.tap(find.text(menuLabel));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('Servidor de IA: valida o endereço, testa e só então liga', (t) async {
+    late http.Request seen;
+    await pumpApp(t, seed: false, client: MockClient((r) async {
+      seen = r;
+      return aiJson(aiOk);
+    }));
+    await openAiSheet(t, 'Servidor de IA (desligado)');
+    expect(t.widget<Text>(find.byKey(const Key('aiState'))).data, 'Desligado');
+
+    await t.enterText(find.byKey(const Key('aiUrl')), 'http://exemplo.com');
+    await t.tap(find.byKey(const Key('aiSave')));
+    await t.pump();
+    expect(t.widget<Text>(find.byKey(const Key('aiResult'))).data, contains('https'));
+    expect((await t.runAsync(() => repo.loadLedger()))!.ai, isNull); // nada gravado
+
+    await t.enterText(find.byKey(const Key('aiUrl')), 'https://meu.workers.dev');
+    await t.enterText(find.byKey(const Key('aiToken')), 'segredo');
+    await t.tap(find.byKey(const Key('aiTest')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await t.pump();
+    expect(t.widget<Text>(find.byKey(const Key('aiResult'))).data, contains('Funcionou'));
+    expect(seen.headers['authorization'], 'Bearer segredo');
+    expect(seen.url.toString(), 'https://meu.workers.dev');
+
+    await t.tap(find.byKey(const Key('aiSave')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pumpAndSettle();
+    final ai = (await t.runAsync(() => repo.loadLedger()))!.ai!;
+    expect((ai.url, ai.token), ('https://meu.workers.dev', 'segredo'));
+    await tapVisible(t, find.byKey(const Key('moreMenu')));
+    await t.pumpAndSettle();
+    expect(find.text('Servidor de IA (ligado)'), findsOneWidget);
+  });
+
+  testWidgets('Servidor de IA: teste com token errado mostra o motivo', (t) async {
+    await pumpApp(t, seed: false, client: MockClient((_) async => http.Response('', 401)));
+    await openAiSheet(t, 'Servidor de IA (desligado)');
+    await t.enterText(find.byKey(const Key('aiUrl')), 'https://meu.workers.dev');
+    await t.tap(find.byKey(const Key('aiTest')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await t.pump();
+    expect(t.widget<Text>(find.byKey(const Key('aiResult'))).data, contains('recusou o token'));
+  });
+
+  testWidgets('Com IA ligada, a frase usa a resposta da Claude; sem IA, usa as regras', (t) async {
+    late http.Request seen;
+    await pumpApp(t, location: '/add', seed: false,
+        before: () => repo.saveAiConfig('https://meu.workers.dev', 'tok'),
+        client: MockClient((r) async {
+          seen = r;
+          return aiJson(aiOk);
+        }));
+    await t.enterText(find.byKey(const Key('phrase')), '20 café');
+    await t.tap(find.byKey(const Key('phraseBtn')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await t.pump();
+    await t.pump();
+    expect(t.widget<TextField>(find.byKey(const Key('desc'))).controller!.text, 'Café IA');
+    expect(seen.headers['authorization'], 'Bearer tok');
+    expect((jsonDecode(seen.body) as Map)['text'], '20 café');
+  });
+
+  testWidgets('Com IA ligada mas servidor fora do ar, a frase cai nas regras', (t) async {
+    await pumpApp(t, location: '/add', seed: false,
+        before: () => repo.saveAiConfig('https://meu.workers.dev', ''),
+        client: MockClient((_) async => http.Response('', 503)));
+    await t.enterText(find.byKey(const Key('phrase')), '20 café');
+    await t.tap(find.byKey(const Key('phraseBtn')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await t.pump();
+    await t.pump();
+    expect(t.widget<TextField>(find.byKey(const Key('desc'))).controller!.text, 'Café');
+    expect(t.widget<Text>(find.byKey(const Key('amount'))).data, 'R\$ 20,00');
+  });
+
+  testWidgets('Desligar a IA volta às regras locais', (t) async {
+    await pumpApp(t, seed: false,
+        before: () => repo.saveAiConfig('https://meu.workers.dev', 'x'),
+        client: MockClient((_) async => aiJson(aiOk)));
+    await openAiSheet(t, 'Servidor de IA (ligado)');
+    expect(t.widget<Text>(find.byKey(const Key('aiState'))).data, 'Ligado');
+    await t.tap(find.byKey(const Key('aiOff')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pumpAndSettle();
+    expect((await t.runAsync(() => repo.loadLedger()))!.ai, isNull);
+  });
+
+  testWidgets('Apagar todos os dados não derruba o servidor de IA', (t) async {
+    await pumpApp(t, before: () => repo.saveAiConfig('https://meu.workers.dev', 'x'));
+    await tapVisible(t, find.byKey(const Key('moreMenu')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Apagar todos os dados'));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('confirmYes')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pumpAndSettle();
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    expect(l.tx, isEmpty);
+    expect(l.ai!.url, 'https://meu.workers.dev');
+  });
 
   testWidgets('Instalação nova começa vazia, com o guia "Comece por aqui"', (t) async {
     await pumpApp(t, seed: false);

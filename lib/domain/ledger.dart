@@ -1,4 +1,5 @@
 import '../core/dates.dart';
+import 'ai_config.dart';
 import 'models.dart';
 
 /// Intervalo (inclusive) de uma fatura e a data de vencimento, se conhecida.
@@ -33,11 +34,15 @@ class Ledger {
     required this.tx,
     required this.cards,
     required this.openBalanceCents,
+    this.ai,
   });
 
   final List<Tx> tx;
   final List<CardAccount> cards;
   final int openBalanceCents;
+
+  /// Servidor de IA configurado no aparelho; nulo = só regras locais.
+  final AiConfig? ai;
 
   List<Tx> monthTx(String ym) =>
       tx.where((t) => ymOf(t.date) == ym).toList();

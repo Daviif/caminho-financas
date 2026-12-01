@@ -30,7 +30,10 @@ export async function handle(request: Request, env: Env, fetchFn: typeof fetch =
       },
       body: JSON.stringify({
         model: env.MODEL ?? "claude-haiku-5-5",
-        max_tokens: 300,
+        // Haiku 5.5 pensa por padrão e o raciocínio conta no max_tokens: effort
+        // baixo mantém a resposta rápida e barata, e 1024 deixa folga para o JSON.
+        max_tokens: 1024,
+        output_config: { effort: "low" },
         system: buildSystemPrompt(req),
         messages: [{ role: "user", content: req.text }],
       }),

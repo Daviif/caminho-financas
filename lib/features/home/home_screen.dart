@@ -10,6 +10,7 @@ import '../../core/theme.dart';
 import '../../core/widgets/common.dart';
 import '../../domain/ledger.dart';
 import '../../domain/models.dart';
+import '../ai/ai_server_sheet.dart';
 import '../cards/card_detail.dart';
 import '../cards/card_form.dart';
 
@@ -56,7 +57,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             color: AppColors.surface2,
             icon: const Icon(Icons.more_horiz, color: AppColors.muted),
             onSelected: (v) {
-              if (v == 'sample') {
+              if (v == 'ai') {
+                showAiServerSheet(context);
+              } else if (v == 'sample') {
                 _confirm(
                   'Carregar dados de exemplo?',
                   'Isso apaga o que você lançou e coloca lançamentos de mentira para você explorar o app.',
@@ -75,6 +78,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               }
             },
             itemBuilder: (_) => [
+              PopupMenuItem(
+                  value: 'ai',
+                  child: Text(
+                      ref.read(aiConfigProvider) == null
+                          ? 'Servidor de IA (desligado)'
+                          : 'Servidor de IA (ligado)',
+                      style: body(14))),
               PopupMenuItem(value: 'sample', child: Text('Carregar dados de exemplo', style: body(14))),
               PopupMenuItem(
                   value: 'clear',

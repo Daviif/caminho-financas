@@ -274,6 +274,83 @@ void main() {
     });
   });
 
+  group('servidor de IA', () {
+    test('começa desligado; salvar liga; limpar desliga', () async {
+      expect(await repo.loadAiConfig(), isNull);
+      await repo.saveAiConfig(' https://meu.workers.dev ', ' segredo ');
+      final c = (await repo.loadAiConfig())!;
+      expect((c.url, c.token), ('https://meu.workers.dev', 'segredo'));
+      await repo.clearAiConfig();
+      expect(await repo.loadAiConfig(), isNull);
+    });
+
+    test('recusa endereço inválido sem gravar nada', () async {
+      expect(() => repo.saveAiConfig('http://exemplo.com', 'x'), throwsArgumentError);
+      expect(() => repo.saveAiConfig('', 'x'), throwsArgumentError);
+      expect(await repo.loadAiConfig(), isNull);
+    });
+
+    test('token é opcional', () async {
+      await repo.saveAiConfig('https://a.dev', '');
+      expect((await repo.loadAiConfig())!.token, '');
+    });
+
+    test('salvar a IA não mexe no saldo, e ajustar o saldo não apaga a IA', () async {
+      await repo.setOpenBalance(5000);
+      await repo.saveAiConfig('https://a.dev', 't');
+      expect((await repo.loadLedger()).openBalanceCents, 5000);
+      await repo.setOpenBalance(7000);
+      expect((await repo.loadAiConfig())!.url, 'https://a.dev');
+    });
+
+    test('apagar todos os dados zera o saldo mas MANTÉM o servidor de IA', () async {
+      await repo.seedIfEmpty();
+      await repo.saveAiConfig('https://a.dev', 't');
+      await repo.clearAll();
+      final l = await repo.loadLedger();
+      expect(l.tx, isEmpty);
+      expect(l.openBalanceCents, 0);
+      expect((await repo.loadAiConfig())!.url, 'https://a.dev');
+    });
+
+    test('carregar o exemplo também mantém o servidor de IA', () async {
+      await repo.saveAiConfig('https://a.dev', 't');
+      await repo.resetToSeed();
+      expect((await repo.loadLedger()).openBalanceCents, 230000);
+      expect((await repo.loadAiConfig())!.url, 'https://a.dev');
+    });
+
+    test('o ledger traz a configuração de IA (e a mudança chega pelo mesmo fluxo)', () async {
+      expect((await repo.loadLedger()).ai, isNull);
+      await repo.saveAiConfig('https://a.dev', 't');
+      expect((await repo.loadLedger()).ai!.url, 'https://a.dev');
+      expect((await repo.watchLedger().first).ai!.token, 't');
+    });
+  });
+
+  test('migração v2 → v3 acrescenta as colunas da IA e preserva o saldo', () async {
+    final old = AppDatabase(NativeDatabase.memory(setup: (raw) {
+      raw.execute('CREATE TABLE transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+          'date TEXT NOT NULL, type TEXT NOT NULL, amount_cents INTEGER NOT NULL, '
+          'description TEXT NOT NULL, category TEXT NOT NULL, pay TEXT NOT NULL, '
+          'installment_no INTEGER NOT NULL DEFAULT 1, installment_total INTEGER NOT NULL DEFAULT 1, '
+          'group_id TEXT)');
+      raw.execute('CREATE TABLE cards (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, '
+          'closing_day INTEGER, due_day INTEGER, color INTEGER NOT NULL DEFAULT 4285636850)');
+      raw.execute('CREATE TABLE settings (id INTEGER NOT NULL PRIMARY KEY, '
+          'open_balance_cents INTEGER NOT NULL DEFAULT 0)');
+      raw.execute('INSERT INTO settings VALUES (1, 9900)');
+      raw.execute('PRAGMA user_version = 2');
+    }));
+    addTearDown(old.close);
+    final r = LedgerRepository(old);
+    expect((await r.loadLedger()).openBalanceCents, 9900);
+    expect(await r.loadAiConfig(), isNull);
+    await r.saveAiConfig('https://a.dev', 't');
+    expect((await r.loadAiConfig())!.url, 'https://a.dev');
+    expect((await r.loadLedger()).openBalanceCents, 9900);
+  });
+
   test('watchLedger emite após mudança', () async {
     await repo.seedIfEmpty();
     expect((await repo.watchLedger().first).tx, isNotEmpty);

@@ -15,12 +15,8 @@ Apple ID gratuito e instala. Você não precisa de Mac.
    - `caminho-plain-ipa`: app completo, **sem widget** (o que sempre deve funcionar);
    - `caminho-widget-ipa`: com widget (experimental). Se o job `widget` falhar,
      use o `plain`.
-4. (Opcional) Frase por IA: em **Settings → Secrets**, crie `PHRASE_API_URL`
-   (e `PHRASE_API_TOKEN`). Veja `backend/README.md`. Sem isso, o app usa só as
-   regras locais, e funciona offline do mesmo jeito.
-   **Atenção:** em repositório público os IPAs do Actions são baixáveis por
-   qualquer pessoa logada no GitHub, e o token vai embutido no IPA. Para usar a IA,
-   gere o IPA num fork privado seu (veja `SECURITY.md`).
+4. (Opcional) Frase por IA: configure **dentro do app** (menu ⋯ → Servidor de IA).
+   Nada precisa ir para o build. Veja `backend/README.md`.
 
 ## 2. Instalar com o SideStore
 1. Siga o guia oficial em https://sidestore.io para instalar o SideStore

@@ -92,3 +92,19 @@ test("handle: envia a chave só no header para a Anthropic", async () => {
   assert.equal((seen!.headers as Record<string, string>)["x-api-key"], "k123");
   assert.ok(!String(seen!.body).includes("k123"));
 });
+
+test("handle: pede ao modelo esforço baixo, com folga de tokens e sem parâmetros removidos", async () => {
+  let sent: Record<string, unknown> = {};
+  const f = (async (_u: string, init?: RequestInit) => {
+    sent = JSON.parse(String(init!.body));
+    return new Response(JSON.stringify({ content: [{ type: "text", text: "{}" }] }));
+  }) as unknown as typeof fetch;
+  await handle(post(req), { ANTHROPIC_API_KEY: "k" }, f);
+  assert.equal(sent.model, "claude-haiku-5-5");
+  assert.deepEqual(sent.output_config, { effort: "low" });
+  assert.ok((sent.max_tokens as number) >= 1024);
+  // Haiku 5.5 recusa temperature/top_p/top_k diferentes do padrão e prefill.
+  for (const k of ["temperature", "top_p", "top_k"]) assert.ok(!(k in sent));
+  const msgs = sent.messages as { role: string }[];
+  assert.equal(msgs[msgs.length - 1].role, "user");
+});
