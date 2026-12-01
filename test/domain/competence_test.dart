@@ -142,7 +142,7 @@ void main() {
   });
 
   group('melhor dia de compra: no dia do fechamento já vale a fatura seguinte', () {
-    // Caso: fecha dia 30, vence dia 7. Compra de 30/10, em 1x no crédito.
+    // Fecha dia 30, vence dia 7. Compra de 30/10, em 1x no crédito.
     const c = CardAccount(id: 'k', name: 'Cartão', closingDay: 30, dueDay: 7);
     Tx buy(String date, {int id = 1}) => purchase('k', date, 2500, 1, firstId: id).single;
 
@@ -176,22 +176,22 @@ void main() {
     });
     test('débito no mesmo dia continua no mês da compra', () {
       final deb = Tx(id: 9, date: '2026-10-30', type: TxType.expense, amountCents: 2500,
-          desc: 'Compra de teste', cat: 'Outros', pay: payAccount);
+          desc: 'Compra no débito', cat: 'Outros', pay: payAccount);
       final l = ledger(c, [deb]);
       expect(l.effectiveDate(deb), '2026-10-30');
       expect(l.monthTx('2026-10').length, 1);
     });
   });
 
-  group('cartão que fecha dia 30 (dados inventados): fecha dia 30, vence dia 7, hoje 01/12', () {
+  group('cartão que fecha dia 30 e vence dia 7, hoje 01/12 (dados inventados)', () {
     const card = CardAccount(id: 'k', name: 'Cartão', closingDay: 30, dueDay: 7);
     final now = DateTime(2026, 12, 1);
-    // Valores (centavos). Parcelas iguais, então total = parcela × n.
+    // Parcelas iguais, então total = parcela × n.
     final tx = [
-      ...purchase('k', '2026-11-13', 3000, 1, firstId: 1), // Gasolina, 13/11
-      ...purchase('k', '2026-06-08', 7000 * 8, 8, firstId: 10), // Parcelada 8x
-      ...purchase('k', '2026-06-08', 4000 * 9, 9, firstId: 30), // Parcelada 9x
-      ...purchase('k', '2026-03-05', 12000 * 10, 10, firstId: 50), // Item C 10x
+      ...purchase('k', '2026-11-13', 3000, 1, firstId: 1), // à vista, 13/11
+      ...purchase('k', '2026-06-08', 7000 * 8, 8, firstId: 10), // A: 8x de 70,00
+      ...purchase('k', '2026-06-08', 4000 * 9, 9, firstId: 30), // B: 9x de 40,00
+      ...purchase('k', '2026-03-05', 12000 * 10, 10, firstId: 50), // C: 10x de 120,00
     ];
     final l = ledger(card, tx);
 
@@ -199,24 +199,22 @@ void main() {
       final closed = l.closedInvoice(card, now)!;
       expect((closed.closing, closed.due), ('2026-11-30', '2026-12-07'));
     });
-    test('a fechada tem a gasolina de 13/11 e as parcelas de novembro', () {
+    test('a fechada tem a compra de 13/11 e as parcelas de novembro', () {
       final closed = l.closedInvoice(card, now)!;
       final names = l.invoiceTx(card, closed).map((t) => '${t.desc}${t.isInstallment ? ' ${t.installmentNo}/${t.installmentTotal}' : ''}');
       expect(names, containsAll(['Notebook', 'Notebook 6/8', 'Notebook 6/9', 'Notebook 9/10']));
-      // 3000 + 7000 + 4000 + 15000
-      expect(l.invoiceOf(card, closed), 26000);
+      expect(l.invoiceOf(card, closed), 3000 + 7000 + 4000 + 12000);
     });
-    test('a gasolina diz que vence em 07/12, igual à fatura fechada', () {
+    test('a compra de 13/11 diz que vence em 07/12, igual à fatura fechada', () {
       expect(l.effectiveDate(tx.first), '2026-12-07');
     });
-    test('fatura aberta, próxima e seguinte batem', () {
-      expect(l.invoice(card, now), 23000); // 230,00
-      expect(l.invoice(card, now, offset: 1), 11000); // 110,00
-      expect(l.invoice(card, now, offset: 2), 4000); // 40,00
+    test('fatura aberta, próxima e seguinte', () {
+      expect(l.invoice(card, now), 7000 + 4000 + 12000); // parcelas 7/8, 7/9 e 10/10
+      expect(l.invoice(card, now, offset: 1), 7000 + 4000); // 8/8 e 8/9
+      expect(l.invoice(card, now, offset: 2), 4000); // 9/9
     });
     test('"em parcelas das faturas seguintes" não conta a aberta nem a fechada', () {
-      // 8/8 (7000) + 8/9 (4000) + 9/9 (4000) = 150,00 (antes mostrava 300,00)
-      expect(l.committedInstallments(card, now), 15000);
+      expect(l.committedInstallments(card, now), 7000 + 4000 + 4000);
     });
     test('parcela 7/8 de uma compra de junho mostra 8 jun, não 8 dez', () {
       final p7 = l.tx.firstWhere((t) => t.installmentNo == 7 && t.installmentTotal == 8);
