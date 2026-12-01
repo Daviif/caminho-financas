@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import 'core/theme.dart';
 import 'core/widget_sync.dart';
+import 'domain/models.dart';
 import 'features/add/add_screen.dart';
 import 'features/home/home_screen.dart';
 import 'features/shell.dart';
@@ -33,7 +34,12 @@ GoRouter buildRouter({String initialLocation = '/'}) => GoRouter(
               AppShell(location: state.uri.path, child: child),
           routes: [
             GoRoute(path: '/', pageBuilder: (c, s) => _page(s, const HomeScreen())),
-            GoRoute(path: '/add', pageBuilder: (c, s) => _page(s, const AddScreen())),
+            GoRoute(
+                path: '/add',
+                pageBuilder: (c, s) => _page(
+                    s,
+                    AddScreen(
+                        editing: s.extra is PurchaseRef ? s.extra as PurchaseRef : null))),
             GoRoute(
                 path: '/spending',
                 pageBuilder: (c, s) => _page(s, const SpendingScreen())),

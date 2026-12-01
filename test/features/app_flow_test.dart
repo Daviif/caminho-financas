@@ -117,6 +117,159 @@ void main() {
     expect(find.byKey(const Key('startCard')), findsOneWidget);
   });
 
+  String todayStr() {
+    final n = DateTime.now();
+    return '${n.year}-${n.month.toString().padLeft(2, '0')}-${n.day.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> saveAndLeave(WidgetTester t) async {
+    await tapVisible(t, find.byKey(const Key('save')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pump(const Duration(milliseconds: 1200));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('Tocar num lançamento mostra os detalhes e permite apagar', (t) async {
+    late int id;
+    await pumpApp(t, seed: false, before: () async {
+      await repo.addPurchase(date: todayStr(), type: TxType.expense, amountCents: 1234,
+          desc: 'Café', cat: 'Alimentação', pay: payAccount);
+      id = (await repo.loadLedger()).tx.single.id;
+    });
+    await tapVisible(t, find.byKey(Key('tx_$id')).first);
+    await t.pumpAndSettle();
+    expect(t.widget<Text>(find.byKey(const Key('txAmount'))).data, '− R\$ 12,34');
+    expect(find.byKey(const Key('txEdit')), findsOneWidget);
+
+    await t.tap(find.byKey(const Key('txDelete')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Cancelar')); // cancelar não apaga
+    await t.pumpAndSettle();
+    expect((await t.runAsync(() => repo.loadLedger()))!.tx.length, 1);
+
+    await t.tap(find.byKey(const Key('txDelete')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('delAll')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pumpAndSettle();
+    expect((await t.runAsync(() => repo.loadLedger()))!.tx, isEmpty);
+    expect(find.byKey(Key('tx_$id')), findsNothing);
+  });
+
+  testWidgets('Apagar parcela: oferece só esta parcela ou a compra inteira', (t) async {
+    late int id;
+    await pumpApp(t, seed: false, before: () async {
+      final c = await repo.addCard(name: 'Itaú', closingDay: 12, dueDay: 20);
+      await repo.addPurchase(date: todayStr(), type: TxType.expense, amountCents: 60000,
+          desc: 'Notebook', cat: 'Compras online', pay: c, installments: 3);
+      id = (await repo.loadLedger()).tx.firstWhere((x) => x.installmentNo == 1).id;
+    });
+    await tapVisible(t, find.byKey(Key('tx_$id')).first);
+    await t.pumpAndSettle();
+    expect(find.textContaining('Parcela'), findsWidgets);
+    expect(find.textContaining('1 de 3'), findsOneWidget);
+
+    // só esta parcela
+    await t.tap(find.byKey(const Key('txDelete')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('delOne')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pumpAndSettle();
+    var l = (await t.runAsync(() => repo.loadLedger()))!;
+    expect(l.tx.map((x) => x.installmentNo).toList()..sort(), [2, 3]);
+  });
+
+  testWidgets('Apagar compra inteira remove todas as parcelas', (t) async {
+    late int id;
+    await pumpApp(t, seed: false, before: () async {
+      final c = await repo.addCard(name: 'Itaú', closingDay: 12, dueDay: 20);
+      await repo.addPurchase(date: todayStr(), type: TxType.expense, amountCents: 60000,
+          desc: 'Notebook', cat: 'Compras online', pay: c, installments: 3);
+      id = (await repo.loadLedger()).tx.firstWhere((x) => x.installmentNo == 1).id;
+    });
+    await tapVisible(t, find.byKey(Key('tx_$id')).first);
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('txDelete')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('delAll')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pumpAndSettle();
+    expect((await t.runAsync(() => repo.loadLedger()))!.tx, isEmpty);
+  });
+
+  testWidgets('Editar lançamento: abre o formulário preenchido e salva as alterações', (t) async {
+    late int id;
+    await pumpApp(t, seed: false, before: () async {
+      await repo.addPurchase(date: todayStr(), type: TxType.expense, amountCents: 1234,
+          desc: 'Café', cat: 'Alimentação', pay: payAccount);
+      id = (await repo.loadLedger()).tx.single.id;
+    });
+    await tapVisible(t, find.byKey(Key('tx_$id')).first);
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('txEdit')));
+    await t.pumpAndSettle();
+
+    expect(find.text('Editar lançamento'), findsOneWidget);
+    expect(t.widget<Text>(find.byKey(const Key('amount'))).data, 'R\$ 12,34');
+    expect(t.widget<TextField>(find.byKey(const Key('desc'))).controller!.text, 'Café');
+    expect(find.text('Salvar alterações'), findsOneWidget);
+
+    await t.enterText(find.byKey(const Key('desc')), 'Café da manhã');
+    await t.tap(find.byKey(const Key('key_5'))); // 12,34 → 12,34 (já tem 2 casas: ignora)
+    await saveAndLeave(t);
+
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    expect(l.tx.length, 1); // editou, não duplicou
+    expect(l.tx.single.desc, 'Café da manhã');
+    expect(l.tx.single.amountCents, 1234);
+  });
+
+  testWidgets('Editar compra parcelada: mostra o total e permite mudar o nº de parcelas', (t) async {
+    late int id;
+    late String cardId;
+    await pumpApp(t, seed: false, before: () async {
+      cardId = await repo.addCard(name: 'Itaú', closingDay: 12, dueDay: 20);
+      await repo.addPurchase(date: todayStr(), type: TxType.expense, amountCents: 60000,
+          desc: 'Notebook', cat: 'Compras online', pay: cardId, installments: 3);
+      id = (await repo.loadLedger()).tx.firstWhere((x) => x.installmentNo == 1).id;
+    });
+    await tapVisible(t, find.byKey(Key('tx_$id')).first);
+    await t.pumpAndSettle();
+    expect(find.text('Editar compra'), findsOneWidget);
+    await t.tap(find.byKey(const Key('txEdit')));
+    await t.pumpAndSettle();
+
+    expect(t.widget<Text>(find.byKey(const Key('amount'))).data, 'R\$ 600,00'); // total, não a parcela
+    expect(t.widget<Text>(find.byKey(const Key('instSummary'))).data,
+        '3x de R\$ 200,00 · total R\$ 600,00');
+
+    await tapVisible(t, find.byKey(const Key('inst_6')));
+    expect(t.widget<Text>(find.byKey(const Key('instSummary'))).data,
+        '6x de R\$ 100,00 · total R\$ 600,00');
+    await saveAndLeave(t);
+
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    expect(l.tx.length, 6);
+    expect(l.tx.every((x) => x.amountCents == 10000 && x.installmentTotal == 6), isTrue);
+  });
+
+  testWidgets('Compra com parcela apagada não pode ser editada, só apagada', (t) async {
+    late int id;
+    await pumpApp(t, seed: false, before: () async {
+      final c = await repo.addCard(name: 'Itaú', closingDay: 12, dueDay: 20);
+      await repo.addPurchase(date: todayStr(), type: TxType.expense, amountCents: 60000,
+          desc: 'Notebook', cat: 'Compras online', pay: c, installments: 3);
+      final l = await repo.loadLedger();
+      await repo.deleteTxById(l.tx.firstWhere((x) => x.installmentNo == 3).id);
+      id = l.tx.firstWhere((x) => x.installmentNo == 1).id;
+    });
+    await tapVisible(t, find.byKey(Key('tx_$id')).first);
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('txNoEdit')), findsOneWidget);
+    expect(find.byKey(const Key('txEdit')), findsNothing);
+    expect(find.byKey(const Key('txDelete')), findsOneWidget);
+  });
+
   testWidgets('Início sem cartões convida a cadastrar e não mostra pendência', (t) async {
     await pumpApp(t);
     expect(find.byKey(const Key('balance')), findsOneWidget);

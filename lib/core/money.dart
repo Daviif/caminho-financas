@@ -37,3 +37,13 @@ int? centsFromPhraseAmount(String raw) {
   if (v == null) return null;
   return (v * 100).round();
 }
+
+/// Inverso de [centsFromTyped]: 1250 → "12,5", 5 → "0,05", 1200 → "12".
+String typedFromCents(int cents) {
+  final c = cents.abs();
+  final whole = c ~/ 100;
+  final frac = c % 100;
+  if (frac == 0) return '$whole';
+  final fs = frac.toString().padLeft(2, '0');
+  return '$whole,${fs.endsWith('0') ? fs.substring(0, 1) : fs}';
+}

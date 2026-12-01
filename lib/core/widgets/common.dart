@@ -4,6 +4,7 @@ import '../../domain/ledger.dart';
 import '../../domain/models.dart';
 import '../dates.dart';
 import '../money.dart';
+import '../../features/transactions/tx_detail.dart';
 import '../theme.dart';
 
 class AppCard extends StatelessWidget {
@@ -54,7 +55,10 @@ class TxRowView extends StatelessWidget {
   Widget build(BuildContext context) {
     final card = cards.where((c) => c.id == tx.pay).firstOrNull;
     final income = tx.type == TxType.income;
-    return Container(
+    return InkWell(
+      key: Key('tx_${tx.id}'),
+      onTap: () => showTxDetail(context, tx.id),
+      child: Container(
       padding: EdgeInsets.fromLTRB(0, first ? 0 : 10, 0, 10),
       decoration: BoxDecoration(
           border: first ? null : const Border(top: BorderSide(color: AppColors.line))),
@@ -74,6 +78,7 @@ class TxRowView extends StatelessWidget {
             style: body(15, w: FontWeight.w700,
                 color: income ? AppColors.inn : AppColors.text)),
       ]),
+    ),
     );
   }
 }

@@ -13,7 +13,10 @@ import '../../domain/models.dart';
 import '../cards/card_form.dart';
 
 class AddScreen extends ConsumerStatefulWidget {
-  const AddScreen({super.key});
+  const AddScreen({super.key, this.editing});
+
+  /// Compra a editar; nulo para um lançamento novo.
+  final PurchaseRef? editing;
   @override
   ConsumerState<AddScreen> createState() => _AddScreenState();
 }
@@ -28,6 +31,21 @@ class _AddScreenState extends ConsumerState<AddScreen> {
   final _desc = TextEditingController();
   final _phrase = TextEditingController();
   bool _done = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.editing;
+    if (e != null) {
+      _type = e.type;
+      _amt = typedFromCents(e.totalCents);
+      _cat = e.cat;
+      _pay = e.pay;
+      _date = e.date;
+      _inst = e.installments;
+      _desc.text = e.desc;
+    }
+  }
 
   @override
   void dispose() {
@@ -86,20 +104,23 @@ class _AddScreenState extends ConsumerState<AddScreen> {
     final cents = centsFromTyped(_amt);
     if (cents <= 0) return _toast('Digite um valor maior que zero.');
     if (_cat == null) return _toast('Escolha uma categoria.');
-    await ref.read(repositoryProvider).addPurchase(
-          date: _date,
-          type: _type,
-          amountCents: cents,
-          desc: _desc.text.trim().isEmpty ? _cat! : _desc.text.trim(),
-          cat: _cat!,
-          pay: _pay,
-          installments: _pay == payAccount ? 1 : _inst,
-        );
+    final repo = ref.read(repositoryProvider);
+    final desc = _desc.text.trim().isEmpty ? _cat! : _desc.text.trim();
+    final inst = _pay == payAccount ? 1 : _inst;
+    if (widget.editing != null) {
+      await repo.replacePurchase(widget.editing!,
+          date: _date, type: _type, amountCents: cents, desc: desc,
+          cat: _cat!, pay: _pay, installments: inst);
+    } else {
+      await repo.addPurchase(
+          date: _date, type: _type, amountCents: cents, desc: desc,
+          cat: _cat!, pay: _pay, installments: inst);
+    }
     ref.read(monthProvider.notifier).set(ymOf(_date));
     setState(() => _done = true);
     await Future<void>.delayed(const Duration(milliseconds: 1000));
     if (!mounted) return;
-    _toast('Transação adicionada');
+    _toast(widget.editing != null ? 'Lançamento atualizado' : 'Transação adicionada');
     context.go('/');
   }
 
@@ -175,7 +196,8 @@ class _AddScreenState extends ConsumerState<AddScreen> {
           Row(children: [
             const Icon(Icons.timeline, color: AppColors.accent, size: 22),
             const SizedBox(width: 8),
-            Text('Novo lançamento', style: display(18)),
+            Text(widget.editing != null ? 'Editar lançamento' : 'Novo lançamento',
+                style: display(18)),
           ]),
           const SizedBox(height: 16),
           Row(children: [
@@ -265,7 +287,7 @@ class _AddScreenState extends ConsumerState<AddScreen> {
                 backgroundColor: AppColors.accent, foregroundColor: AppColors.accentInk,
                 padding: const EdgeInsets.all(15),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-            child: Text(out ? 'Lançar gasto' : 'Lançar entrada',
+            child: Text(widget.editing != null ? 'Salvar alterações' : out ? 'Lançar gasto' : 'Lançar entrada',
                 style: body(16, w: FontWeight.w700, color: AppColors.accentInk)),
           ),
         ],

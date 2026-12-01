@@ -134,6 +134,34 @@ class LedgerRepository {
       addPurchase(
           date: date, type: type, amountCents: amountCents, desc: desc, cat: cat, pay: pay);
 
+  /// Apaga uma única linha (por exemplo, só uma parcela).
+  Future<void> deleteTxById(int id) =>
+      (_db.delete(_db.transactions)..where((t) => t.id.equals(id))).go();
+
+  /// Apaga a compra inteira: o lançamento ou todas as parcelas.
+  Future<void> deletePurchase(PurchaseRef p) =>
+      (_db.delete(_db.transactions)..where((t) => t.id.isIn(p.ids))).go();
+
+  /// Troca uma compra por outra versão, de uma vez: se algo for inválido,
+  /// nada muda (a compra antiga continua como estava).
+  Future<void> replacePurchase(
+    PurchaseRef old, {
+    required String date,
+    required TxType type,
+    required int amountCents,
+    required String desc,
+    required String cat,
+    required String pay,
+    int installments = 1,
+  }) async {
+    await _db.transaction(() async {
+      await deletePurchase(old);
+      await addPurchase(
+          date: date, type: type, amountCents: amountCents, desc: desc,
+          cat: cat, pay: pay, installments: installments);
+    });
+  }
+
   static String? validateCard(String name, int? closing, int? due, List<CardAccount> others) {
     final n = name.trim();
     if (n.isEmpty) return 'Dê um nome ao cartão.';

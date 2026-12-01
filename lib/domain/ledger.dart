@@ -115,6 +115,31 @@ class Ledger {
   int committedInstallments(CardAccount c, DateTime now) => sum(tx.where((t) =>
       t.pay == c.id && t.isInstallment && t.date.compareTo(ymd(now)) > 0));
 
+  /// A compra a que [t] pertence: ele mesmo, ou todas as parcelas do grupo.
+  PurchaseRef purchaseOf(Tx t) {
+    final parts = t.groupId == null
+        ? [t]
+        : (tx.where((x) => x.groupId == t.groupId).toList()
+          ..sort((a, b) => a.installmentNo.compareTo(b.installmentNo)));
+    final first = parts.first;
+    final complete = t.groupId == null ||
+        (parts.length == first.installmentTotal &&
+            [for (var i = 0; i < parts.length; i++) parts[i].installmentNo == i + 1]
+                .every((ok) => ok));
+    return PurchaseRef(
+      ids: [for (final p in parts) p.id],
+      groupId: t.groupId,
+      date: first.date,
+      type: first.type,
+      totalCents: sum(parts),
+      desc: first.desc,
+      cat: first.cat,
+      pay: first.pay,
+      installments: parts.length > 1 ? first.installmentTotal : 1,
+      complete: complete,
+    );
+  }
+
   /// Variação percentual arredondada; null se a base for zero.
   static int? pct(int current, int previous) =>
       previous > 0 ? ((current - previous) / previous * 100).round() : null;

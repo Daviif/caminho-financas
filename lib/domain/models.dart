@@ -109,3 +109,34 @@ int categoryColor(String name) {
   }
   return 0xFF6B7588;
 }
+
+/// Uma compra como o usuário a enxerga: um lançamento simples ou todas as
+/// parcelas de uma compra parcelada. É o que se edita ou apaga de uma vez.
+class PurchaseRef {
+  const PurchaseRef({
+    required this.ids,
+    required this.date,
+    required this.type,
+    required this.totalCents,
+    required this.desc,
+    required this.cat,
+    required this.pay,
+    required this.installments,
+    this.groupId,
+    this.complete = true,
+  });
+
+  final List<int> ids; // linhas do banco que formam a compra
+  final String? groupId;
+  final String date; // data da compra (1ª parcela)
+  final TxType type;
+  final int totalCents; // soma das parcelas
+  final String desc;
+  final String cat;
+  final String pay;
+  final int installments;
+
+  /// Falso quando alguma parcela foi apagada: a compra não pode mais ser
+  /// editada como um todo (só apagada), pois não dá para reconstruí-la.
+  final bool complete;
+}

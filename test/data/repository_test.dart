@@ -165,6 +165,115 @@ void main() {
     expect((await repo.loadLedger()).tx, isNotEmpty);
   });
 
+  group('editar e apagar', () {
+    Future<String> card() => newCard();
+    Future<void> buy(String pay, {int inst = 1, int cents = 60000, String date = '2026-03-10'}) =>
+        repo.addPurchase(date: date, type: TxType.expense, amountCents: cents,
+            desc: 'Notebook', cat: 'Compras online', pay: pay, installments: inst);
+
+    test('apaga só uma parcela', () async {
+      final id = await card();
+      await buy(id, inst: 3);
+      final l = await repo.loadLedger();
+      await repo.deleteTxById(l.tx.firstWhere((t) => t.installmentNo == 2).id);
+      final after = (await repo.loadLedger()).tx;
+      expect(after.map((t) => t.installmentNo), [1, 3]);
+      expect((await repo.loadLedger()).purchaseOf(after.first).complete, isFalse);
+    });
+
+    test('apaga a compra inteira e deixa as outras', () async {
+      final id = await card();
+      await buy(id, inst: 3);
+      await buy(id, cents: 1000);
+      var l = await repo.loadLedger();
+      await repo.deletePurchase(l.purchaseOf(l.tx.firstWhere((t) => t.installmentTotal == 3)));
+      l = await repo.loadLedger();
+      expect(l.tx.length, 1);
+      expect(l.tx.single.amountCents, 1000);
+    });
+
+    test('apagar a única compra deixa o cartão livre para ser apagado', () async {
+      final id = await card();
+      await buy(id, cents: 1000);
+      final l = await repo.loadLedger();
+      expect(await repo.deleteCard(id), isFalse);
+      await repo.deletePurchase(l.purchaseOf(l.tx.single));
+      expect(await repo.deleteCard(id), isTrue);
+    });
+
+    test('edita um lançamento simples (valor, categoria, pagamento)', () async {
+      final id = await card();
+      await buy(payAccount, cents: 5000);
+      final l = await repo.loadLedger();
+      await repo.replacePurchase(l.purchaseOf(l.tx.single),
+          date: '2026-03-11', type: TxType.expense, amountCents: 7000,
+          desc: 'Editado', cat: 'Lazer', pay: id);
+      final t = (await repo.loadLedger()).tx.single;
+      expect((t.amountCents, t.cat, t.pay, t.date, t.desc), (7000, 'Lazer', id, '2026-03-11', 'Editado'));
+    });
+
+    test('edita compra parcelada: refaz as parcelas com o novo total e nº de parcelas', () async {
+      final id = await card();
+      await buy(id, inst: 3, cents: 60000);
+      var l = await repo.loadLedger();
+      await repo.replacePurchase(l.purchaseOf(l.tx.first),
+          date: '2026-03-10', type: TxType.expense, amountCents: 100000,
+          desc: 'Notebook', cat: 'Compras online', pay: id, installments: 4);
+      l = await repo.loadLedger();
+      final parts = l.tx.toList()..sort((a, b) => a.installmentNo.compareTo(b.installmentNo));
+      expect(parts.length, 4);
+      expect(parts.map((t) => t.amountCents), [25000, 25000, 25000, 25000]);
+      expect(parts.map((t) => t.date), ['2026-03-10', '2026-04-10', '2026-05-10', '2026-06-10']);
+      expect(parts.map((t) => t.groupId).toSet().length, 1);
+    });
+
+    test('mudar de cartão para conta vira lançamento à vista', () async {
+      final id = await card();
+      await buy(id, inst: 3);
+      var l = await repo.loadLedger();
+      await repo.replacePurchase(l.purchaseOf(l.tx.first),
+          date: '2026-03-10', type: TxType.expense, amountCents: 60000,
+          desc: 'Notebook', cat: 'Compras online', pay: payAccount, installments: 5);
+      l = await repo.loadLedger();
+      expect(l.tx.length, 1);
+      expect(l.tx.single.installmentTotal, 1);
+    });
+
+    test('edição inválida não apaga a compra original (tudo ou nada)', () async {
+      final id = await card();
+      await buy(id, inst: 3);
+      var l = await repo.loadLedger();
+      final p = l.purchaseOf(l.tx.first);
+      expect(
+          () => repo.replacePurchase(p,
+              date: '2026-03-10', type: TxType.expense, amountCents: 0,
+              desc: 'x', cat: 'Outros', pay: id),
+          throwsArgumentError);
+      expect(
+          () => repo.replacePurchase(p,
+              date: '2026-03-10', type: TxType.expense, amountCents: 100,
+              desc: 'x', cat: 'Outros', pay: id, installments: 99),
+          throwsArgumentError);
+      l = await repo.loadLedger();
+      expect(l.tx.length, 3);
+      expect(l.tx.fold<int>(0, (s, t) => s + t.amountCents), 60000);
+    });
+
+    test('o saldo reflete a edição de uma saída na conta', () async {
+      await repo.setOpenBalance(100000);
+      await buy(payAccount, cents: 30000);
+      var l = await repo.loadLedger();
+      expect(l.balance(), 70000);
+      await repo.replacePurchase(l.purchaseOf(l.tx.single),
+          date: '2026-03-10', type: TxType.expense, amountCents: 10000,
+          desc: 'x', cat: 'Outros', pay: payAccount);
+      expect((await repo.loadLedger()).balance(), 90000);
+      l = await repo.loadLedger();
+      await repo.deletePurchase(l.purchaseOf(l.tx.single));
+      expect((await repo.loadLedger()).balance(), 100000);
+    });
+  });
+
   test('watchLedger emite após mudança', () async {
     await repo.seedIfEmpty();
     expect((await repo.watchLedger().first).tx, isNotEmpty);
