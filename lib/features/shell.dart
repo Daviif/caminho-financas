@@ -45,7 +45,8 @@ class AppShell extends StatelessWidget {
                   color: AppColors.accent,
                   shape: BoxShape.circle,
                   boxShadow: [
-                    BoxShadow(color: Color(0x4DF2B84B), blurRadius: 18, offset: Offset(0, 6))
+                    BoxShadow(color: Color(0x52F2B84B), blurRadius: 22, offset: Offset(0, 8)),
+                    BoxShadow(color: AppColors.bg, spreadRadius: 6),
                   ],
                 ),
                 child: const Icon(Icons.add, color: AppColors.accentInk, size: 28),

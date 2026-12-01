@@ -180,7 +180,7 @@ void main() {
     expect(t.widget<Text>(find.byKey(const Key('balance'))).data, 'R\$ 0,00');
     expect(find.byKey(const Key('startCard')), findsOneWidget);
     expect(find.text('Nenhum lançamento ainda.'), findsOneWidget);
-    expect(find.text('Nenhuma pendência. Tudo certo por aqui.'), findsOneWidget);
+    expect(find.textContaining('Faltam dados'), findsNothing);
     final l = (await t.runAsync(() => repo.loadLedger()))!;
     expect(l.tx, isEmpty);
     expect(l.cards, isEmpty);
@@ -397,7 +397,7 @@ void main() {
     await pumpApp(t);
     expect(find.byKey(const Key('balance')), findsOneWidget);
     expect(find.byKey(const Key('noCards')), findsOneWidget);
-    expect(find.text('Nenhuma pendência. Tudo certo por aqui.'), findsOneWidget);
+    expect(find.textContaining('Faltam dados'), findsNothing);
     expect(find.textContaining('Cartão Azul'), findsNothing);
     expect(find.textContaining('Cartão Roxo'), findsNothing);
   });
@@ -451,7 +451,7 @@ void main() {
     await t.tap(find.byKey(const Key('cardSave')));
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await t.pumpAndSettle();
-    expect(find.text('Nenhuma pendência. Tudo certo por aqui.'), findsOneWidget);
+    expect(find.textContaining('Faltam dados'), findsNothing);
   });
 
   testWidgets('Lançar saída à vista na conta pelo teclado', (t) async {
@@ -548,6 +548,20 @@ void main() {
     expect(t.widget<Text>(find.byKey(const Key('instSummary'))).data,
         '3x de R\$ 200,00 · total R\$ 600,00');
     expect(cardId, isNotEmpty);
+    // o aviso diz o que foi entendido, e some se o usuário mexer na categoria
+    final hint = t.widget<Text>(find.descendant(
+        of: find.byKey(const Key('hint')), matching: find.byType(Text)));
+    expect(hint.data, 'Entendi: Outros · Nubank · 3x · hoje');
+    await tapVisible(t, find.text('Lazer'));
+    expect(find.byKey(const Key('hint')), findsNothing);
+  });
+
+  testWidgets('Botão fechar volta ao Início sem lançar nada', (t) async {
+    await pumpApp(t, location: '/add', seed: false);
+    await t.tap(find.byKey(const Key('closeAdd')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('balance')), findsOneWidget);
+    expect((await t.runAsync(() => repo.loadLedger()))!.tx, isEmpty);
   });
 
   testWidgets('Frase sem valor avisa', (t) async {

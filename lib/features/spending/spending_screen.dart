@@ -7,6 +7,7 @@ import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../core/providers.dart';
 import '../../core/theme.dart';
+import '../../core/widgets/category_icon.dart';
 import '../../core/widgets/common.dart';
 import '../../domain/ledger.dart';
 import '../../domain/models.dart';
@@ -27,111 +28,218 @@ class _SpendingScreenState extends ConsumerState<SpendingScreen> {
     return async.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text('Erro: $e')),
-      data: (l) {
-        final s = l.summary(ym);
-        final dt = Ledger.pct(s.totalCents, s.prevTotalCents);
-        final dtxt = dt == null
-            ? 'sem dados do mês anterior'
-            : '${signedPct(dt)} vs mês anterior';
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-          children: [
-            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              Row(children: [
-                const Icon(Icons.timeline, color: AppColors.accent, size: 22),
-                const SizedBox(width: 8),
-                Text('Gastos', style: display(18)),
-              ]),
-              MonthNav(
-                  ym: ym,
-                  onChange: (v) {
-                    ref.read(monthProvider.notifier).set(v);
-                    setState(() => _open = null);
-                  }),
-            ]),
-            const SizedBox(height: 16),
-            AppCard(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Gastos de ${monthLabel(ym)}', style: body(12, color: AppColors.muted)),
-                Text(brl(s.totalCents), key: const Key('monthTotal'), style: display(36)),
-                Text(dtxt, style: body(12, color: AppColors.muted)),
-                const SizedBox(height: 8),
-                Center(
-                  child: Semantics(
-                    label: 'Gráfico de gastos por categoria',
-                    child: CustomPaint(
-                      size: const Size(180, 180),
-                      painter: DonutPainter(s.categories, s.totalCents),
-                      child: SizedBox(
-                        width: 180,
-                        height: 180,
-                        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                          Text('Total', style: body(11, color: AppColors.muted)),
-                          Text(brl(s.totalCents), style: display(15)),
-                        ]),
-                      ),
-                    ),
+      data: (l) => _body(l, ym),
+    );
+  }
+
+  String _monthName(String ym) => monthLabel(ym).split(' de ').first;
+
+  Widget _body(Ledger l, String ym) {
+    final s = l.summary(ym);
+    final prevName = _monthName(addMonths(ym, -1));
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+      children: [
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Text('Gastos', style: display(21)),
+          Container(
+            decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(99),
+                border: Border.all(color: AppColors.line)),
+            child: MonthNav(
+                ym: ym,
+                onChange: (v) {
+                  ref.read(monthProvider.notifier).set(v);
+                  setState(() => _open = null);
+                }),
+          ),
+        ]),
+        const SizedBox(height: 16),
+        AppCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Total gasto no mês', style: body(13, color: AppColors.muted)),
+            const SizedBox(height: 4),
+            Text(brl(s.totalCents), key: const Key('monthTotal'), style: display(42)),
+            const SizedBox(height: 10),
+            _deltaChip(s, prevName),
+            const SizedBox(height: 22),
+            Row(children: [
+              Semantics(
+                label: 'Gráfico de gastos por categoria',
+                child: CustomPaint(
+                  size: const Size(150, 150),
+                  painter: DonutPainter(s.categories, s.totalCents),
+                  child: SizedBox(
+                    width: 150,
+                    height: 150,
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Text('${s.categories.length}', style: display(28)),
+                      Text(s.categories.length == 1 ? 'categoria' : 'categorias',
+                          style: body(11, color: AppColors.muted)),
+                    ]),
                   ),
                 ),
-              ]),
-            ),
-            const SizedBox(height: 16),
-            AppCard(
-              title: 'Por categoria',
-              trailing: Text('${s.categories.length}', style: body(12, color: AppColors.muted)),
-              child: s.categories.isEmpty
-                  ? Text('Nenhum gasto neste mês.', style: body(13, color: AppColors.muted))
-                  : Column(children: [
-                      for (var i = 0; i < s.categories.length; i++) _row(l, ym, s, s.categories[i], i == 0),
-                    ]),
-            ),
-          ],
-        );
-      },
+              ),
+              const SizedBox(width: 20),
+              Expanded(child: _legend(s)),
+            ]),
+          ]),
+        ),
+        const SizedBox(height: 28),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Text('Por categoria', style: display(17)),
+          Text('variação vs $prevName', style: body(12, color: AppColors.muted)),
+        ]),
+        const SizedBox(height: 10),
+        AppCard(
+          child: s.categories.isEmpty
+              ? Text('Nenhum gasto neste mês.', style: body(13, color: AppColors.muted))
+              : Column(children: [
+                  for (var i = 0; i < s.categories.length; i++)
+                    _row(l, ym, s, s.categories[i], i == 0),
+                ]),
+        ),
+      ],
     );
+  }
+
+  Widget _deltaChip(MonthSummary s, String prevName) {
+    final dt = Ledger.pct(s.totalCents, s.prevTotalCents);
+    if (dt == null) {
+      return Text('sem dados do mês anterior', style: body(12, color: AppColors.muted));
+    }
+    final down = dt < 0;
+    final same = dt == 0;
+    final c = same ? AppColors.muted : (down ? AppColors.inn : AppColors.out);
+    final text = same
+        ? 'igual a $prevName'
+        : '${dt.abs()}% ${down ? 'menos' : 'mais'} que em $prevName';
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 5, 12, 5),
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: c.withValues(alpha: 0.3)),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (!same) Icon(down ? Icons.arrow_downward : Icons.arrow_upward, size: 13, color: c),
+        if (!same) const SizedBox(width: 6),
+        Flexible(child: Text(text, key: const Key('monthDelta'), style: body(12, w: FontWeight.w700, color: c))),
+      ]),
+    );
+  }
+
+  /// As três maiores categorias e o resto agrupado.
+  Widget _legend(MonthSummary s) {
+    if (s.totalCents <= 0) return const SizedBox.shrink();
+    final top = s.categories.take(3).toList();
+    final rest = s.categories.skip(3).toList();
+    int share(int c) => (c * 100 / s.totalCents).round();
+    Widget line(Color dot, String name, int pct, {bool muted = false}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          child: Row(children: [
+            Container(width: 10, height: 10, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+            const SizedBox(width: 8),
+            Expanded(
+                child: Text(name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: body(13, color: muted ? AppColors.muted : AppColors.text))),
+            const SizedBox(width: 8),
+            Text('$pct%', style: body(13, w: FontWeight.w700)),
+          ]),
+        );
+    return Column(children: [
+      for (final c in top) line(Color(categoryColor(c.cat)), c.cat, share(c.cents)),
+      if (rest.isNotEmpty)
+        line(const Color(0xFF6B7588), 'Outras ${rest.length}',
+            share(rest.fold(0, (a, c) => a + c.cents)), muted: true),
+    ]);
   }
 
   Widget _row(Ledger l, String ym, MonthSummary s, CategoryTotal x, bool first) {
     final p = Ledger.pct(x.cents, x.prevCents);
-    final share = s.totalCents > 0 ? (x.cents / s.totalCents * 100).round() : 0;
-    final ptxt = p == null ? 'novo' : '${signedPct(p)} vs mês ant.';
+    final share = s.totalCents > 0 ? x.cents * 100 / s.totalCents : 0.0;
     final open = _open == x.cat;
+    final color = Color(categoryColor(x.cat));
     final detail = open
         ? (l.monthTx(ym).where((t) => t.isExpense && t.cat == x.cat).toList()
           ..sort((a, b) => b.date.compareTo(a.date)))
-        : const [];
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      InkWell(
-        key: Key('cat_${x.cat}'),
-        onTap: () => setState(() => _open = open ? null : x.cat),
-        child: Container(
-          padding: EdgeInsets.fromLTRB(0, first ? 0 : 10, 0, 10),
-          decoration: BoxDecoration(
-              border: first ? null : const Border(top: BorderSide(color: AppColors.line))),
+        : const <Tx>[];
+
+    final String vtxt;
+    final Color vcol;
+    if (p == null) {
+      vtxt = 'novo';
+      vcol = AppColors.muted;
+    } else if (p == 0) {
+      vtxt = 'sem variação';
+      vcol = AppColors.muted;
+    } else if (p > 0) {
+      vtxt = '+$p%';
+      vcol = AppColors.out;
+    } else {
+      vtxt = '−${p.abs()}%';
+      vcol = AppColors.inn;
+    }
+
+    return Container(
+      padding: EdgeInsets.only(top: first ? 0 : 14, bottom: 12),
+      decoration: BoxDecoration(
+          border: first ? null : const Border(top: BorderSide(color: AppColors.surface2))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        InkWell(
+          key: Key('cat_${x.cat}'),
+          onTap: () => setState(() => _open = open ? null : x.cat),
           child: Row(children: [
-            Dot(categoryColor(x.cat)),
+            CategoryBadge(x.cat),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(x.cat, style: body(15, w: FontWeight.w500)),
-                const SizedBox(height: 2),
-                Text('${x.count} ${x.count == 1 ? 'compra' : 'compras'} · $ptxt',
-                    style: body(12, color: AppColors.muted)),
+                const SizedBox(height: 1),
+                Text.rich(TextSpan(
+                  style: body(12, color: AppColors.muted),
+                  children: [
+                    TextSpan(text: '${x.count} ${x.count == 1 ? 'compra' : 'compras'} · '),
+                    TextSpan(text: vtxt, style: body(12, color: vcol)),
+                  ],
+                )),
               ]),
             ),
             Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
               Text(brl(x.cents), style: body(15, w: FontWeight.w700)),
-              Text('$share%', style: body(12, color: AppColors.muted)),
+              Text(share > 0 && share < 1 ? '<1%' : '${share.round()}%',
+                  style: body(12, color: AppColors.muted)),
             ]),
           ]),
         ),
-      ),
-      if (open)
         Padding(
-          padding: const EdgeInsets.only(left: 22),
-          child: TxList(txs: detail.cast(), cards: l.cards),
+          padding: const EdgeInsets.only(left: 52, top: 10),
+          child: Container(
+            height: 4,
+            decoration: BoxDecoration(color: AppColors.surface2, borderRadius: BorderRadius.circular(99)),
+            alignment: Alignment.centerLeft,
+            child: FractionallySizedBox(
+              widthFactor: (share / 100).clamp(0.0, 1.0).toDouble(),
+              child: Container(
+                  decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(99))),
+            ),
+          ),
         ),
-    ]);
+        if (open)
+          Padding(
+            padding: const EdgeInsets.only(left: 52, top: 10),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+              decoration: BoxDecoration(
+                  color: AppColors.surface2, borderRadius: BorderRadius.circular(14)),
+              child: TxList(txs: detail, cards: l.cards),
+            ),
+          ),
+      ]),
+    );
   }
 }
 

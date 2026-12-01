@@ -43,7 +43,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final dayTx = l.tx.where((t) => t.date == _selDay).toList();
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
       children: [
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           Row(children: [
@@ -103,16 +103,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 child: Text('Ajustar', style: body(13, w: FontWeight.w700, color: AppColors.accent)),
               ),
             ]),
-            const SizedBox(height: 2),
-            Text(brl(l.balance()), key: const Key('balance'), style: display(38)),
-            const SizedBox(height: 10),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              _pill('Entradas ${brl(tin)}', AppColors.inn),
-              _pill('Saídas ${brl(tout)}', AppColors.out),
+            Text(brl(l.balance()), key: const Key('balance'), style: display(46)),
+            const SizedBox(height: 18),
+            _flowBar(tin, tout),
+            const SizedBox(height: 14),
+            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              _flowStat('Entradas', brl(tin), AppColors.inn, CrossAxisAlignment.start),
+              _flowStat('Saídas', brl(tout), AppColors.out, CrossAxisAlignment.end),
             ]),
           ]),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         if (l.tx.isEmpty && l.cards.isEmpty && l.openBalanceCents == 0) ...[
           AppCard(
             title: 'Comece por aqui',
@@ -127,34 +128,56 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               _stepButton('3. Lançar meu primeiro gasto', () => context.go('/add'), const Key('startAdd')),
             ]),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
         ],
-        AppCard(
-          title: 'Pendências',
-          trailing: Text('${pend.length}', style: body(12, color: AppColors.muted)),
-          child: pend.isEmpty
-              ? Text('Nenhuma pendência. Tudo certo por aqui.',
-                  style: body(13, color: AppColors.muted))
-              : Column(children: [for (final c in pend) _pending(c)]),
-        ),
+        for (final c in pend) _pending(c),
         const SizedBox(height: 16),
-        AppCard(
-          title: 'Seus cartões',
-          trailing: TextButton(
+        _sectionHeader(
+          'Seus cartões',
+          TextButton(
             key: const Key('addCard'),
             onPressed: () => showCardForm(context),
             child: Text('+ Adicionar', style: body(13, w: FontWeight.w700, color: AppColors.accent)),
           ),
-          child: l.cards.isEmpty
-              ? Text('Cadastre seu cartão de crédito para acompanhar a fatura e lançar compras parceladas.',
-                  key: const Key('noCards'), style: body(13, color: AppColors.muted))
-              : Column(children: [
-                  for (var i = 0; i < l.cards.length; i++) _cardRow(l, l.cards[i], now, i == 0),
-                ]),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 8),
+        if (l.cards.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text(
+                'Cadastre seu cartão de crédito para acompanhar a fatura e lançar compras parceladas.',
+                key: const Key('noCards'),
+                style: body(13, color: AppColors.muted)),
+          )
+        else
+          for (var i = 0; i < l.cards.length; i += 2)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: _cardTile(l, l.cards[i], now)),
+                const SizedBox(width: 12),
+                Expanded(
+                    child: i + 1 < l.cards.length
+                        ? _cardTile(l, l.cards[i + 1], now)
+                        : const SizedBox.shrink()),
+              ]),
+            ),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            key: const Key('addCardBtn'),
+            onPressed: () => showCardForm(context),
+            icon: const Icon(Icons.add, size: 18, color: AppColors.accent),
+            label: Text('Adicionar cartão', style: body(14, w: FontWeight.w700, color: AppColors.accent)),
+            style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                side: const BorderSide(color: Color(0xFF3A4560)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
+          ),
+        ),
+        const SizedBox(height: 28),
         AppCard(
-          title: 'Calendário de gastos',
+          title: 'Gastos por dia',
           trailing: MonthNav(
               ym: ym,
               onChange: (v) {
@@ -163,80 +186,150 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               }),
           child: _calendar(l, ym, dayTx),
         ),
-        const SizedBox(height: 16),
-        AppCard(
-          title: 'Últimos lançamentos',
-          child: TxList(txs: l.recent(5, now), cards: l.cards, empty: 'Nenhum lançamento ainda.'),
-        ),
+        const SizedBox(height: 28),
+        _sectionHeader('Últimos lançamentos', null),
+        const SizedBox(height: 4),
+        TxList(txs: l.recent(5, now), cards: l.cards, empty: 'Nenhum lançamento ainda.'),
       ],
     );
   }
 
-  Widget _pill(String t, Color c) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(
-            color: AppColors.surface2,
-            borderRadius: BorderRadius.circular(99),
-            border: Border.all(color: AppColors.line)),
-        child: Text(t, style: body(12, color: c)),
-      );
+  Widget _sectionHeader(String t, Widget? trailing) =>
+      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Text(t, style: display(17)),
+        if (trailing != null) trailing,
+      ]);
 
+  /// Barra com a proporção entre entradas e saídas do mês.
+  Widget _flowBar(int tin, int tout) {
+    final total = tin + tout;
+    if (total == 0) {
+      return Container(
+          height: 8,
+          decoration: BoxDecoration(color: AppColors.surface2, borderRadius: BorderRadius.circular(99)));
+    }
+    final inFlex = (tin * 1000 / total).round().clamp(0, 1000);
+    return Semantics(
+      label: 'Entradas ${(tin * 100 / total).round()}% e saídas ${(tout * 100 / total).round()}% do movimento do mês',
+      child: Row(children: [
+        if (inFlex > 0)
+          Expanded(
+              flex: inFlex,
+              child: Container(
+                  height: 8,
+                  decoration: BoxDecoration(
+                      color: AppColors.inn,
+                      borderRadius: BorderRadius.horizontal(
+                          left: const Radius.circular(99),
+                          right: Radius.circular(inFlex == 1000 ? 99 : 4))))),
+        if (inFlex > 0 && inFlex < 1000) const SizedBox(width: 4),
+        if (inFlex < 1000)
+          Expanded(
+              flex: 1000 - inFlex,
+              child: Container(
+                  height: 8,
+                  decoration: BoxDecoration(
+                      color: AppColors.out,
+                      borderRadius: BorderRadius.horizontal(
+                          right: const Radius.circular(99),
+                          left: Radius.circular(inFlex == 0 ? 99 : 4))))),
+      ]),
+    );
+  }
+
+  Widget _flowStat(String label, String value, Color c, CrossAxisAlignment align) =>
+      Column(crossAxisAlignment: align, children: [
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: 8, height: 8, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
+          const SizedBox(width: 6),
+          Text(label, style: body(12, color: AppColors.muted)),
+        ]),
+        const SizedBox(height: 2),
+        Text(value, style: body(16, w: FontWeight.w700, color: c)),
+      ]);
+
+  /// Aviso de uma linha para cartão sem fechamento ou vencimento.
   Widget _pending(CardAccount c) => Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: InkWell(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(18),
           onTap: () => showCardForm(context, card: c),
           child: Container(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
             decoration: BoxDecoration(
               color: const Color(0x1AF2B84B),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(18),
               border: Border.all(color: const Color(0x59F2B84B)),
             ),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Icon(Icons.warning_amber_rounded, color: AppColors.accent, size: 20),
+            child: Row(children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: const BoxDecoration(color: Color(0x2EF2B84B), shape: BoxShape.circle),
+                child: const Icon(Icons.error_outline, color: AppColors.accent, size: 20),
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Faltam dados do cartão ${c.name}',
-                      style: body(14, w: FontWeight.w500)),
-                  Text('Informe fechamento e vencimento para estimar a fatura. Toque para completar.',
-                      style: body(12, color: AppColors.muted)),
+                  Text('Faltam dados do cartão ${c.name}', style: body(14, w: FontWeight.w500)),
+                  Text('Informe fechamento e vencimento', style: body(12, color: AppColors.muted)),
                 ]),
               ),
+              const Icon(Icons.chevron_right, color: AppColors.accent),
             ]),
           ),
         ),
       );
 
-  Widget _cardRow(Ledger l, CardAccount c, DateTime now, bool first) {
+  /// Cartão com a fatura estimada e o avanço do ciclo.
+  Widget _cardTile(Ledger l, CardAccount c, DateTime now) {
     final cy = Ledger.cycleOf(c, now);
-    final sub = c.isIncomplete
-        ? 'Fechamento e vencimento não informados'
+    final incomplete = c.isIncomplete;
+    final sub = incomplete
+        ? 'Informar fechamento e vencimento'
         : 'Fecha dia ${c.closingDay} · vence ${cy.due != null ? dayMonthShort(cy.due!) : 'dia ${c.dueDay}'}';
     return InkWell(
       key: Key('card_${c.id}'),
+      borderRadius: BorderRadius.circular(20),
       onTap: () => showCardDetail(context, c.id),
       child: Container(
-        padding: EdgeInsets.fromLTRB(0, first ? 0 : 12, 0, 12),
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-            border: first ? null : const Border(top: BorderSide(color: AppColors.line))),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Container(
-              width: 26, height: 18,
-              margin: const EdgeInsets.only(right: 12, bottom: 4),
-              decoration: BoxDecoration(color: Color(c.color), borderRadius: BorderRadius.circular(5))),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: body(15, w: FontWeight.w500)),
-              Text(sub, style: body(12, color: AppColors.muted)),
-            ]),
-          ),
-          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text('Fatura estimada', style: body(12, color: AppColors.muted)),
-            Text(brl(l.invoice(c, now)), key: Key('invoice_${c.id}'), style: display(18)),
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+              color: incomplete ? const Color(0x80F2B84B) : AppColors.line),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Container(
+                width: 22, height: 15,
+                decoration: BoxDecoration(color: Color(c.color), borderRadius: BorderRadius.circular(4))),
+            const SizedBox(width: 8),
+            Expanded(
+                child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: body(14, w: FontWeight.w500))),
           ]),
+          const SizedBox(height: 14),
+          Text(brl(l.invoice(c, now)), key: Key('invoice_${c.id}'), style: display(24)),
+          const SizedBox(height: 8),
+          Container(
+            height: 6,
+            decoration: BoxDecoration(color: AppColors.surface2, borderRadius: BorderRadius.circular(99)),
+            alignment: Alignment.centerLeft,
+            child: FractionallySizedBox(
+              widthFactor: incomplete ? 0 : cy.progress(now),
+              child: Container(
+                  decoration: BoxDecoration(
+                      color: AppColors.accent, borderRadius: BorderRadius.circular(99))),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(sub,
+              maxLines: 2,
+              style: body(12,
+                  w: incomplete ? FontWeight.w700 : FontWeight.w400,
+                  color: incomplete ? AppColors.accent : AppColors.muted)),
         ]),
       ),
     );
@@ -267,7 +360,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               color: v > 0
                   ? AppColors.out.withValues(alpha: 0.18 + 0.72 * v / maxV)
                   : AppColors.surface2,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(10),
               border: sel
                   ? Border.all(color: AppColors.accent, width: 2)
                   : date == today
@@ -297,6 +390,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       const SizedBox(height: 10),
       Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
         Text('menos gasto', style: body(11, color: AppColors.muted)),
+        Row(children: [
+          for (final a in [0.0, 0.3, 0.55, 0.9])
+            Container(
+              width: 18,
+              height: 8,
+              margin: const EdgeInsets.symmetric(horizontal: 2),
+              decoration: BoxDecoration(
+                  color: a == 0 ? AppColors.surface2 : AppColors.out.withValues(alpha: a),
+                  borderRadius: BorderRadius.circular(4)),
+            ),
+        ]),
         Text('mais gasto', style: body(11, color: AppColors.muted)),
       ]),
       Container(
@@ -304,8 +408,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         padding: const EdgeInsets.only(top: 12),
         decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.line))),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${label[0].toUpperCase()}${label.substring(1)} · ${brl(daySpend)}',
-              style: body(13, w: FontWeight.w500, color: AppColors.muted)),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            Flexible(
+                child: Text(
+                    _selDay == today ? 'Hoje, ${label.split(', ').last}' : '${label[0].toUpperCase()}${label.substring(1)}',
+                    style: body(13, w: FontWeight.w500))),
+            Text(brl(daySpend), style: body(13, color: AppColors.muted)),
+          ]),
           const SizedBox(height: 8),
           TxList(txs: dayTx, cards: l.cards, empty: 'Nenhum lançamento neste dia.'),
         ]),

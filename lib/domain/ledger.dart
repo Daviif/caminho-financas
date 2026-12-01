@@ -9,6 +9,16 @@ class InvoiceCycle {
   final String end; // dia do fechamento
   final String? due; // YYYY-MM-DD
 
+  /// Quanto do ciclo já passou (0 a 1), contando o dia de [now].
+  double progress(DateTime now) {
+    final s = parseYmd(start);
+    final e = parseYmd(end);
+    DateTime utc(DateTime d) => DateTime.utc(d.year, d.month, d.day);
+    final total = utc(e).difference(utc(s)).inDays + 1;
+    final done = utc(now).difference(utc(s)).inDays + 1;
+    return (done / total).clamp(0.0, 1.0).toDouble();
+  }
+
   @override
   String toString() => 'InvoiceCycle($start..$end, vence $due)';
 }

@@ -87,6 +87,29 @@ void main() {
     });
   });
 
+  group('progresso do ciclo', () {
+    const c = CardAccount(id: 'k1', name: 'K', closingDay: 12, dueDay: 20);
+    test('começa perto de 0 no dia seguinte ao fechamento e chega a 1 no fechamento', () {
+      // ciclo 13/fev a 12/mar = 28 dias
+      expect(Ledger.cycleOf(c, DateTime(2026, 3, 1)).progress(DateTime(2026, 2, 13)), closeTo(1 / 28, 1e-9));
+      expect(Ledger.cycleOf(c, DateTime(2026, 3, 1)).progress(DateTime(2026, 3, 12)), 1.0);
+    });
+    test('metade do caminho', () {
+      expect(Ledger.cycleOf(c, DateTime(2026, 3, 1)).progress(DateTime(2026, 2, 26)), closeTo(14 / 28, 1e-9));
+    });
+    test('nunca sai de 0..1', () {
+      final cy = Ledger.cycleOf(c, DateTime(2026, 3, 1));
+      expect(cy.progress(DateTime(2025, 1, 1)), 0.0);
+      expect(cy.progress(DateTime(2027, 1, 1)), 1.0);
+    });
+    test('atravessa a mudança de horário sem erro de um dia', () {
+      const k = CardAccount(id: 'k', name: 'K', closingDay: 20, dueDay: 28);
+      final cy = Ledger.cycleOf(k, DateTime(2026, 10, 25)); // 21/out a 20/nov
+      expect(cy.start, '2026-10-21');
+      expect(cy.progress(DateTime(2026, 11, 20)), 1.0);
+    });
+  });
+
   group('fatura com parcelas', () {
     const c = CardAccount(id: 'k1', name: 'Meu cartão', closingDay: 12, dueDay: 20);
     // Compra de R$ 900 em 3x feita em 05/03 (antes do fechamento).

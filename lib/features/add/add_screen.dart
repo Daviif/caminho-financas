@@ -27,6 +27,7 @@ class _AddScreenState extends ConsumerState<AddScreen> {
   String? _cat;
   String _pay = payAccount;
   int _inst = 1; // parcelas (só no cartão)
+  String? _hint; // "Entendi: ..." depois de preencher por frase
   String _date = ymd(DateTime.now());
   final _desc = TextEditingController();
   final _phrase = TextEditingController();
@@ -76,6 +77,7 @@ class _AddScreenState extends ConsumerState<AddScreen> {
         _cat = null;
         _pay = payAccount;
         _inst = 1;
+        _hint = null;
       });
 
   Future<void> _fromPhrase() async {
@@ -96,6 +98,11 @@ class _AddScreenState extends ConsumerState<AddScreen> {
       _pay = r.pay;
       _date = r.date;
       _inst = r.installments;
+      final payName = r.pay == payAccount
+          ? 'Conta'
+          : (cards.where((c) => c.id == r.pay).firstOrNull?.name ?? 'Cartão');
+      _hint = 'Entendi: ${r.cat} · $payName'
+          '${r.installments > 1 ? ' · ${r.installments}x' : ''} · ${friendlyDate(r.date, DateTime.now())}';
     });
     _toast('Confira e toque em Lançar');
   }
@@ -173,6 +180,22 @@ class _AddScreenState extends ConsumerState<AddScreen> {
     ];
   }
 
+  Widget _dateButton() {
+    final f = friendlyDate(_date, DateTime.now());
+    final label = f == 'hoje'
+        ? 'Hoje, ${dayMonthShort(_date)}'
+        : f == 'ontem'
+            ? 'Ontem, ${dayMonthShort(_date)}'
+            : dayMonthShort(_date);
+    return TextButton.icon(
+      key: const Key('dateBtn'),
+      onPressed: _pickDate,
+      icon: const Icon(Icons.calendar_today_outlined, size: 14, color: AppColors.muted),
+      label: Text(label, style: body(12, w: FontWeight.w500)),
+      style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+    );
+  }
+
   Future<void> _pickDate() async {
     final d = await showDatePicker(
       context: context,
@@ -191,15 +214,19 @@ class _AddScreenState extends ConsumerState<AddScreen> {
 
     return Stack(children: [
       ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
         children: [
-          Row(children: [
-            const Icon(Icons.timeline, color: AppColors.accent, size: 22),
-            const SizedBox(width: 8),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             Text(widget.editing != null ? 'Editar lançamento' : 'Novo lançamento',
-                style: display(18)),
+                style: display(21)),
+            IconButton(
+              key: const Key('closeAdd'),
+              tooltip: 'Fechar',
+              onPressed: () => context.go('/'),
+              icon: const Icon(Icons.close, color: AppColors.muted),
+            ),
           ]),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
           Row(children: [
             Expanded(
               child: TextField(
@@ -208,7 +235,8 @@ class _AddScreenState extends ConsumerState<AddScreen> {
                 style: body(15),
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _fromPhrase(),
-                decoration: _dec('Ex.: 20 café no cartão azul'),
+                decoration: _dec('Ex.: 600 notebook em 3x no cartão').copyWith(
+                    prefixIcon: const Icon(Icons.auto_awesome, size: 18, color: AppColors.accent)),
               ),
             ),
             const SizedBox(width: 8),
@@ -218,49 +246,89 @@ class _AddScreenState extends ConsumerState<AddScreen> {
               style: OutlinedButton.styleFrom(
                   backgroundColor: AppColors.surface2,
                   side: const BorderSide(color: AppColors.line),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-              child: Text('Preencher', style: body(15, w: FontWeight.w500)),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+              child: Text('Preencher',
+                  style: body(14, w: FontWeight.w700, color: AppColors.accent)),
             ),
           ]),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           _seg(),
-          const SizedBox(height: 16),
-          Center(child: Text('QUANTO FOI?', style: body(12, color: AppColors.muted))),
-          const SizedBox(height: 4),
+          const SizedBox(height: 18),
+          Center(
+              child: Text('QUANTO FOI?',
+                  style: body(12, color: AppColors.muted).copyWith(letterSpacing: 1))),
+          const SizedBox(height: 2),
           Center(
             child: Text(brl(centsFromTyped(_amt)),
                 key: const Key('amount'),
-                style: display(46, color: out ? AppColors.text : AppColors.inn)),
+                style: display(54, color: out ? AppColors.text : AppColors.inn)),
           ),
+          if (_hint != null)
+            Center(
+              child: Container(
+                key: const Key('hint'),
+                margin: const EdgeInsets.only(top: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                decoration: BoxDecoration(
+                  color: const Color(0x1AF2B84B),
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(color: const Color(0x4DF2B84B)),
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.check, size: 13, color: AppColors.accent),
+                  const SizedBox(width: 6),
+                  Flexible(
+                      child: Text(_hint!,
+                          style: body(12, w: FontWeight.w500, color: AppColors.accent))),
+                ]),
+              ),
+            ),
           const SizedBox(height: 16),
-          Text('O que foi?', style: body(12, color: AppColors.muted)),
-          const SizedBox(height: 6),
           TextField(
             key: const Key('desc'),
             controller: _desc,
             style: body(15),
-            decoration: _dec(out ? 'Ex.: almoço' : 'Ex.: salário'),
+            decoration: _dec(out ? 'O que foi? Ex.: almoço' : 'O que foi? Ex.: salário'),
           ),
           const SizedBox(height: 16),
           Text('Categoria', style: body(12, color: AppColors.muted)),
           const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final c in cats)
-              _chip(c.name, _cat == c.name, () => setState(() => _cat = c.name), dot: c.color),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              for (final c in cats)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: _chip(c.name, _cat == c.name,
+                      () => setState(() {
+                            _cat = c.name;
+                            _hint = null;
+                          }),
+                      dot: c.color),
+                ),
+            ]),
+          ),
+          const SizedBox(height: 16),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            Text(out ? 'Pagamento' : 'Recebido em', style: body(12, color: AppColors.muted)),
+            _dateButton(),
           ]),
           if (out) ...[
-            const SizedBox(height: 16),
-            Text('Pagamento', style: body(12, color: AppColors.muted)),
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
             Wrap(spacing: 8, runSpacing: 8, children: [
               _chip('Conta', _pay == payAccount,
                   () => setState(() {
                         _pay = payAccount;
                         _inst = 1;
+                        _hint = null;
                       })),
               for (final c in cards)
-                _chip(c.name, _pay == c.id, () => setState(() => _pay = c.id),
+                _chip(c.name, _pay == c.id,
+                    () => setState(() {
+                          _pay = c.id;
+                          _hint = null;
+                        }),
                     dot: c.color, key: Key('pay_${c.id}')),
               _chip('+ Cartão', false, () async {
                 final id = await showCardForm(context);
@@ -270,23 +338,15 @@ class _AddScreenState extends ConsumerState<AddScreen> {
             if (_pay != payAccount) ..._installmentsSection(cards),
           ],
           const SizedBox(height: 16),
-          Text('Data', style: body(12, color: AppColors.muted)),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: _chip(_date == ymd(DateTime.now()) ? 'Hoje · ${dayLabel(_date)}' : dayLabel(_date),
-                false, _pickDate, icon: Icons.calendar_today_outlined),
-          ),
-          const SizedBox(height: 16),
           _keypad(),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           FilledButton(
             key: const Key('save'),
             onPressed: _done ? null : _save,
             style: FilledButton.styleFrom(
                 backgroundColor: AppColors.accent, foregroundColor: AppColors.accentInk,
-                padding: const EdgeInsets.all(15),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                minimumSize: const Size.fromHeight(52),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
             child: Text(widget.editing != null ? 'Salvar alterações' : out ? 'Lançar gasto' : 'Lançar entrada',
                 style: body(16, w: FontWeight.w700, color: AppColors.accentInk)),
           ),
@@ -386,7 +446,22 @@ class _AddScreenState extends ConsumerState<AddScreen> {
         for (var i = 1; i <= 9; i++) k('$i', '$i'),
         k(',', ','),
         k('0', '0'),
-        k('⌫', 'back', sem: 'Apagar'),
+        Semantics(
+          button: true,
+          label: 'Apagar',
+          child: GestureDetector(
+            onTap: () => _key('back'),
+            child: Container(
+              key: const Key('key_back'),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.line)),
+              child: const Icon(Icons.backspace_outlined, color: AppColors.muted, size: 22),
+            ),
+          ),
+        ),
       ],
     );
   }

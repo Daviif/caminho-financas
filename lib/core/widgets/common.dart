@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../domain/ledger.dart';
 import '../../domain/models.dart';
 import '../dates.dart';
+import 'category_icon.dart';
 import '../money.dart';
 import '../../features/transactions/tx_detail.dart';
 import '../theme.dart';
@@ -16,10 +17,10 @@ class AppCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         width: double.infinity,
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(24),
           border: Border.all(color: AppColors.line),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -59,26 +60,34 @@ class TxRowView extends StatelessWidget {
       key: Key('tx_${tx.id}'),
       onTap: () => showTxDetail(context, tx.id),
       child: Container(
-      padding: EdgeInsets.fromLTRB(0, first ? 0 : 10, 0, 10),
-      decoration: BoxDecoration(
-          border: first ? null : const Border(top: BorderSide(color: AppColors.line))),
-      child: Row(children: [
-        Dot(categoryColor(tx.cat)),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(tx.desc, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: body(15, w: FontWeight.w500)),
-            const SizedBox(height: 2),
-            Text('${tx.cat} · ${card?.name ?? 'Conta'}${tx.isInstallment ? ' · ${tx.installmentNo}/${tx.installmentTotal}' : ''}',
-                style: body(12, color: AppColors.muted)),
+        padding: EdgeInsets.fromLTRB(0, first ? 0 : 12, 0, 12),
+        decoration: BoxDecoration(
+            border: first ? null : const Border(top: BorderSide(color: AppColors.surface2))),
+        child: Row(children: [
+          CategoryBadge(tx.cat),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(tx.desc, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: body(15, w: FontWeight.w500)),
+              const SizedBox(height: 1),
+              Text(
+                  '${tx.cat}${tx.isInstallment ? ' · ${tx.installmentNo}/${tx.installmentTotal}' : ''} · ${card?.name ?? 'Conta'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: body(12, color: AppColors.muted)),
+            ]),
+          ),
+          const SizedBox(width: 8),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text('${income ? '+' : '−'} ${brl(tx.amountCents)}',
+                style: body(15, w: FontWeight.w700,
+                    color: income ? AppColors.inn : AppColors.text)),
+            const SizedBox(height: 1),
+            Text(friendlyDate(tx.date, DateTime.now()), style: body(12, color: AppColors.muted)),
           ]),
-        ),
-        Text('${income ? '+' : '−'} ${brl(tx.amountCents)}',
-            style: body(15, w: FontWeight.w700,
-                color: income ? AppColors.inn : AppColors.text)),
-      ]),
-    ),
+        ]),
+      ),
     );
   }
 }

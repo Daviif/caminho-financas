@@ -47,3 +47,11 @@ String dayMonthShort(String date) {
   final d = parseYmd(date);
   return '${d.day} ${_monthsShort[d.month - 1]}';
 }
+
+/// "hoje", "ontem" ou "29 nov", para listas de lançamentos.
+String friendlyDate(String date, DateTime now) {
+  final today = ymd(now);
+  if (date == today) return 'hoje';
+  if (date == ymd(DateTime(now.year, now.month, now.day - 1))) return 'ontem';
+  return dayMonthShort(date);
+}
