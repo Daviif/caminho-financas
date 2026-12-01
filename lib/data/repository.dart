@@ -197,6 +197,21 @@ class LedgerRepository {
     return true;
   }
 
+  /// Define o saldo inicial (centavos). A linha de configuração é criada se não existir.
+  Future<void> setOpenBalance(int cents) async {
+    await _db.into(_db.settings).insertOnConflictUpdate(
+        SettingsCompanion.insert(id: const Value(1), openBalanceCents: Value(cents)));
+  }
+
+  /// Apaga todos os dados do aparelho: lançamentos, cartões e saldo inicial.
+  Future<void> clearAll() async {
+    await _db.transaction(() async {
+      await _db.delete(_db.transactions).go();
+      await _db.delete(_db.cards).go();
+      await _db.delete(_db.settings).go();
+    });
+  }
+
   /// Apaga tudo e recria os dados de exemplo.
   Future<void> resetToSeed() async {
     final seed = buildSeed(_clock());

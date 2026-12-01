@@ -8,7 +8,8 @@ rastreamento.
 > bem-vindas: veja [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## O que faz
-- **Início:** saldo em conta, pendências, cartões com fatura estimada, calendário
+- **Começa vazio.** Na primeira abertura aparece o guia "Comece por aqui" (saldo, cartão, primeiro gasto). O menu `⋯` do Início carrega dados de exemplo ou apaga tudo.
+- **Início:** saldo em conta (com "Ajustar"), pendências, cartões com fatura estimada, calendário
   de gastos (mapa de calor por dia) e últimos lançamentos.
 - **Lançar:** saída ou entrada, teclado numérico próprio, categoria, pagamento
   (conta ou cartão), data e **lançamento por frase** ("20 café no nubank",

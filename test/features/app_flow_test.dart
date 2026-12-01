@@ -32,10 +32,10 @@ void main() {
   }
 
   Future<void> pumpApp(WidgetTester t,
-      {String location = '/', Future<void> Function()? before}) async {
+      {String location = '/', Future<void> Function()? before, bool seed = true}) async {
     await t.binding.setSurfaceSize(const Size(400, 1600));
     await t.runAsync(() async {
-      await repo.seedIfEmpty();
+      if (seed) await repo.seedIfEmpty();
       await before?.call();
     });
     await t.pumpWidget(ProviderScope(
@@ -51,6 +51,71 @@ void main() {
     await t.tap(f);
     await t.pump();
   }
+
+  testWidgets('Instalação nova começa vazia, com o guia "Comece por aqui"', (t) async {
+    await pumpApp(t, seed: false);
+    expect(t.widget<Text>(find.byKey(const Key('balance'))).data, 'R\$ 0,00');
+    expect(find.byKey(const Key('startCard')), findsOneWidget);
+    expect(find.text('Nenhum lançamento ainda.'), findsOneWidget);
+    expect(find.text('Nenhuma pendência. Tudo certo por aqui.'), findsOneWidget);
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    expect(l.tx, isEmpty);
+    expect(l.cards, isEmpty);
+    expect(l.openBalanceCents, 0);
+  });
+
+  testWidgets('Ajustar saldo: o saldo da conta passa a ser o valor informado', (t) async {
+    await pumpApp(t, seed: false);
+    await tapVisible(t, find.byKey(const Key('adjustBalance')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('balanceSave')));
+    await t.pump();
+    expect(find.text('Digite um valor.'), findsOneWidget); // vazio é recusado
+    await t.enterText(find.byKey(const Key('balanceField')), '1.234,56');
+    await t.tap(find.byKey(const Key('balanceSave')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pumpAndSettle();
+    expect(t.widget<Text>(find.byKey(const Key('balance'))).data, 'R\$ 1.234,56');
+    expect(find.byKey(const Key('startCard')), findsNothing); // guia some
+  });
+
+  testWidgets('Ajustar saldo com lançamentos: o valor informado é o saldo atual', (t) async {
+    await pumpApp(t); // com dados de exemplo (já há movimento)
+    await tapVisible(t, find.byKey(const Key('adjustBalance')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('balanceField')), '1000');
+    await t.tap(find.byKey(const Key('balanceSave')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pumpAndSettle();
+    expect(t.widget<Text>(find.byKey(const Key('balance'))).data, 'R\$ 1.000,00');
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    expect(l.tx, isNotEmpty); // lançamentos preservados
+  });
+
+  testWidgets('Apagar todos os dados pede confirmação e esvazia o app', (t) async {
+    await pumpApp(t);
+    await tapVisible(t, find.byKey(const Key('moreMenu')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Apagar todos os dados'));
+    await t.pumpAndSettle();
+    // cancelar não apaga
+    await t.tap(find.text('Cancelar'));
+    await t.pumpAndSettle();
+    expect((await t.runAsync(() => repo.loadLedger()))!.tx, isNotEmpty);
+    // confirmar apaga
+    await tapVisible(t, find.byKey(const Key('moreMenu')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Apagar todos os dados'));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('confirmYes')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pumpAndSettle();
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    expect(l.tx, isEmpty);
+    expect(l.cards, isEmpty);
+    expect(l.openBalanceCents, 0);
+    expect(find.byKey(const Key('startCard')), findsOneWidget);
+  });
 
   testWidgets('Início sem cartões convida a cadastrar e não mostra pendência', (t) async {
     await pumpApp(t);
@@ -241,6 +306,10 @@ void main() {
   testWidgets('Gastos: lista por categoria expande as compras', (t) async {
     await pumpApp(t, location: '/spending');
     expect(find.byKey(const Key('monthTotal')), findsOneWidget);
+    // O exemplo preenche o mês anterior por inteiro; o mês atual pode estar
+    // quase vazio (ex.: dia 1), então o teste olha o anterior para não depender da data.
+    await t.tap(find.byIcon(Icons.chevron_left));
+    await t.pumpAndSettle();
     final cat = find.byKey(const Key('cat_Casa'));
     expect(cat, findsOneWidget);
     await tapVisible(t, cat);

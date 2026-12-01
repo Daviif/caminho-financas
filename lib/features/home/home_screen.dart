@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/dates.dart';
 import '../../core/money.dart';
@@ -48,18 +50,49 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             const SizedBox(width: 8),
             Text('Caminho', style: display(18)),
           ]),
-          TextButton(
-            onPressed: () async {
-              await ref.read(repositoryProvider).resetToSeed();
-              if (mounted) _toast('Dados de exemplo restaurados');
+          PopupMenuButton<String>(
+            key: const Key('moreMenu'),
+            tooltip: 'Mais opções',
+            color: AppColors.surface2,
+            icon: const Icon(Icons.more_horiz, color: AppColors.muted),
+            onSelected: (v) {
+              if (v == 'sample') {
+                _confirm(
+                  'Carregar dados de exemplo?',
+                  'Isso apaga o que você lançou e coloca lançamentos de mentira para você explorar o app.',
+                  'Carregar exemplo',
+                  () => ref.read(repositoryProvider).resetToSeed(),
+                  'Dados de exemplo carregados',
+                );
+              } else if (v == 'clear') {
+                _confirm(
+                  'Apagar todos os dados?',
+                  'Lançamentos, cartões e saldo serão apagados deste aparelho. Não dá para desfazer.',
+                  'Apagar tudo',
+                  () => ref.read(repositoryProvider).clearAll(),
+                  'Dados apagados',
+                );
+              }
             },
-            child: Text('Restaurar exemplo', style: body(13, color: AppColors.muted)),
+            itemBuilder: (_) => [
+              PopupMenuItem(value: 'sample', child: Text('Carregar dados de exemplo', style: body(14))),
+              PopupMenuItem(
+                  value: 'clear',
+                  child: Text('Apagar todos os dados', style: body(14, color: AppColors.out))),
+            ],
           ),
         ]),
         const SizedBox(height: 16),
         AppCard(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Saldo em conta', style: body(13, color: AppColors.muted)),
+            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Text('Saldo em conta', style: body(13, color: AppColors.muted)),
+              TextButton(
+                key: const Key('adjustBalance'),
+                onPressed: () => _askBalance(l),
+                child: Text('Ajustar', style: body(13, w: FontWeight.w700, color: AppColors.accent)),
+              ),
+            ]),
             const SizedBox(height: 2),
             Text(brl(l.balance()), key: const Key('balance'), style: display(38)),
             const SizedBox(height: 10),
@@ -70,6 +103,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ]),
         ),
         const SizedBox(height: 16),
+        if (l.tx.isEmpty && l.cards.isEmpty && l.openBalanceCents == 0) ...[
+          AppCard(
+            title: 'Comece por aqui',
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Seus dados ficam só neste aparelho. Em três passos o app já faz sentido:',
+                  key: const Key('startCard'), style: body(13, color: AppColors.muted)),
+              const SizedBox(height: 12),
+              _stepButton('1. Informar meu saldo', () => _askBalance(l), const Key('startBalance')),
+              const SizedBox(height: 8),
+              _stepButton('2. Adicionar um cartão', () => showCardForm(context), const Key('startCardBtn')),
+              const SizedBox(height: 8),
+              _stepButton('3. Lançar meu primeiro gasto', () => context.go('/add'), const Key('startAdd')),
+            ]),
+          ),
+          const SizedBox(height: 16),
+        ],
         AppCard(
           title: 'Pendências',
           trailing: Text('${pend.length}', style: body(12, color: AppColors.muted)),
@@ -256,4 +305,131 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   void _toast(String m) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+
+  Widget _stepButton(String t, VoidCallback f, Key k) => SizedBox(
+        width: double.infinity,
+        child: OutlinedButton(
+          key: k,
+          onPressed: f,
+          style: OutlinedButton.styleFrom(
+              alignment: Alignment.centerLeft,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              side: const BorderSide(color: AppColors.line),
+              backgroundColor: AppColors.surface2,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+          child: Text(t, style: body(14, w: FontWeight.w500)),
+        ),
+      );
+
+  Future<void> _confirm(String title, String msg, String action,
+      Future<void> Function() run, String done) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: Text(title, style: display(18)),
+        content: Text(msg, style: body(14, color: AppColors.muted)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text('Cancelar', style: body(14, color: AppColors.muted))),
+          TextButton(
+              key: const Key('confirmYes'),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(action, style: body(14, w: FontWeight.w700, color: AppColors.out))),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await run();
+      if (mounted) _toast(done);
+    }
+  }
+
+  /// Pergunta o saldo ATUAL da conta e ajusta o saldo inicial para que o saldo
+  /// calculado fique igual a esse valor, sem mexer nos lançamentos.
+  Future<void> _askBalance(Ledger l) async {
+    final cents = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (_) => const _BalanceSheet(),
+    );
+    if (cents != null) {
+      // saldo = inicial + movimento  →  inicial = desejado − movimento
+      final movement = l.balance() - l.openBalanceCents;
+      await ref.read(repositoryProvider).setOpenBalance(cents - movement);
+      if (mounted) _toast('Saldo atualizado');
+    }
+  }
+}
+
+/// Folha que pergunta o saldo atual. Tem o próprio ciclo de vida para o
+/// controlador de texto só ser descartado depois da animação de fechamento.
+class _BalanceSheet extends StatefulWidget {
+  const _BalanceSheet();
+  @override
+  State<_BalanceSheet> createState() => _BalanceSheetState();
+}
+
+class _BalanceSheetState extends State<_BalanceSheet> {
+  final _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final raw = _ctrl.text.trim();
+    final neg = raw.startsWith('-');
+    final digits = raw.replaceAll('-', '').replaceAll('.', '');
+    if (digits.isEmpty || digits == ',') {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Digite um valor.')));
+      return;
+    }
+    final v = centsFromTyped(digits);
+    Navigator.pop(context, neg ? -v : v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 20, 20, 24 + MediaQuery.of(context).viewInsets.bottom),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Qual é o saldo da sua conta hoje?', style: display(20)),
+        const SizedBox(height: 4),
+        Text('O app soma e subtrai os lançamentos a partir daqui.',
+            style: body(13, color: AppColors.muted)),
+        const SizedBox(height: 16),
+        TextField(
+          key: const Key('balanceField'),
+          controller: _ctrl,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,-]'))],
+          style: body(20),
+          decoration: const InputDecoration(
+              prefixText: 'R\$ ', hintText: '0,00', filled: true,
+              fillColor: AppColors.bg, border: OutlineInputBorder()),
+        ),
+        const SizedBox(height: 16),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            key: const Key('balanceSave'),
+            style: FilledButton.styleFrom(
+                backgroundColor: AppColors.accent,
+                foregroundColor: AppColors.accentInk,
+                padding: const EdgeInsets.all(15)),
+            onPressed: _save,
+            child: Text('Salvar', style: body(16, w: FontWeight.w700, color: AppColors.accentInk)),
+          ),
+        ),
+      ]),
+    );
+  }
 }

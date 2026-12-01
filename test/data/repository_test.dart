@@ -145,6 +145,26 @@ void main() {
     });
   });
 
+  test('setOpenBalance cria e atualiza o saldo inicial', () async {
+    expect((await repo.loadLedger()).openBalanceCents, 0);
+    await repo.setOpenBalance(12345);
+    expect((await repo.loadLedger()).openBalanceCents, 12345);
+    await repo.setOpenBalance(-500); // conta no vermelho
+    expect((await repo.loadLedger()).openBalanceCents, -500);
+  });
+
+  test('clearAll apaga lançamentos, cartões e saldo; depois pode recarregar o exemplo', () async {
+    await repo.seedIfEmpty();
+    await newCard();
+    await repo.clearAll();
+    final l = await repo.loadLedger();
+    expect(l.tx, isEmpty);
+    expect(l.cards, isEmpty);
+    expect(l.openBalanceCents, 0);
+    await repo.resetToSeed();
+    expect((await repo.loadLedger()).tx, isNotEmpty);
+  });
+
   test('watchLedger emite após mudança', () async {
     await repo.seedIfEmpty();
     expect((await repo.watchLedger().first).tx, isNotEmpty);
