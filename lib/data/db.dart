@@ -28,6 +28,7 @@ class Cards extends Table {
   IntColumn get closingDay => integer().nullable()();
   IntColumn get dueDay => integer().nullable()(); // schema v2
   IntColumn get color => integer().withDefault(const Constant(0xFF6FA8F2))(); // schema v2
+  IntColumn get limitCents => integer().nullable()(); // limite do cartão (schema v7)
 
   @override
   Set<Column> get primaryKey => {id};
@@ -83,7 +84,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -112,6 +113,9 @@ class AppDatabase extends _$AppDatabase {
           if (from < 6) {
             await m.addColumn(settings, settings.remindersOn);
             await m.addColumn(settings, settings.remindDays);
+          }
+          if (from < 7) {
+            await m.addColumn(cards, cards.limitCents);
           }
         },
       );

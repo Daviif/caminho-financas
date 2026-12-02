@@ -768,8 +768,26 @@ class $CardsTable extends Cards with TableInfo<$CardsTable, CardRow> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0xFF6FA8F2),
   );
+  static const VerificationMeta _limitCentsMeta = const VerificationMeta(
+    'limitCents',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, name, closingDay, dueDay, color];
+  late final GeneratedColumn<int> limitCents = GeneratedColumn<int>(
+    'limit_cents',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    closingDay,
+    dueDay,
+    color,
+    limitCents,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -813,6 +831,12 @@ class $CardsTable extends Cards with TableInfo<$CardsTable, CardRow> {
         color.isAcceptableOrUnknown(data['color']!, _colorMeta),
       );
     }
+    if (data.containsKey('limit_cents')) {
+      context.handle(
+        _limitCentsMeta,
+        limitCents.isAcceptableOrUnknown(data['limit_cents']!, _limitCentsMeta),
+      );
+    }
     return context;
   }
 
@@ -842,6 +866,10 @@ class $CardsTable extends Cards with TableInfo<$CardsTable, CardRow> {
         DriftSqlType.int,
         data['${effectivePrefix}color'],
       )!,
+      limitCents: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}limit_cents'],
+      ),
     );
   }
 
@@ -857,12 +885,14 @@ class CardRow extends DataClass implements Insertable<CardRow> {
   final int? closingDay;
   final int? dueDay;
   final int color;
+  final int? limitCents;
   const CardRow({
     required this.id,
     required this.name,
     this.closingDay,
     this.dueDay,
     required this.color,
+    this.limitCents,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -876,6 +906,9 @@ class CardRow extends DataClass implements Insertable<CardRow> {
       map['due_day'] = Variable<int>(dueDay);
     }
     map['color'] = Variable<int>(color);
+    if (!nullToAbsent || limitCents != null) {
+      map['limit_cents'] = Variable<int>(limitCents);
+    }
     return map;
   }
 
@@ -890,6 +923,9 @@ class CardRow extends DataClass implements Insertable<CardRow> {
           ? const Value.absent()
           : Value(dueDay),
       color: Value(color),
+      limitCents: limitCents == null && nullToAbsent
+          ? const Value.absent()
+          : Value(limitCents),
     );
   }
 
@@ -904,6 +940,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
       closingDay: serializer.fromJson<int?>(json['closingDay']),
       dueDay: serializer.fromJson<int?>(json['dueDay']),
       color: serializer.fromJson<int>(json['color']),
+      limitCents: serializer.fromJson<int?>(json['limitCents']),
     );
   }
   @override
@@ -915,6 +952,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
       'closingDay': serializer.toJson<int?>(closingDay),
       'dueDay': serializer.toJson<int?>(dueDay),
       'color': serializer.toJson<int>(color),
+      'limitCents': serializer.toJson<int?>(limitCents),
     };
   }
 
@@ -924,12 +962,14 @@ class CardRow extends DataClass implements Insertable<CardRow> {
     Value<int?> closingDay = const Value.absent(),
     Value<int?> dueDay = const Value.absent(),
     int? color,
+    Value<int?> limitCents = const Value.absent(),
   }) => CardRow(
     id: id ?? this.id,
     name: name ?? this.name,
     closingDay: closingDay.present ? closingDay.value : this.closingDay,
     dueDay: dueDay.present ? dueDay.value : this.dueDay,
     color: color ?? this.color,
+    limitCents: limitCents.present ? limitCents.value : this.limitCents,
   );
   CardRow copyWithCompanion(CardsCompanion data) {
     return CardRow(
@@ -940,6 +980,9 @@ class CardRow extends DataClass implements Insertable<CardRow> {
           : this.closingDay,
       dueDay: data.dueDay.present ? data.dueDay.value : this.dueDay,
       color: data.color.present ? data.color.value : this.color,
+      limitCents: data.limitCents.present
+          ? data.limitCents.value
+          : this.limitCents,
     );
   }
 
@@ -950,13 +993,15 @@ class CardRow extends DataClass implements Insertable<CardRow> {
           ..write('name: $name, ')
           ..write('closingDay: $closingDay, ')
           ..write('dueDay: $dueDay, ')
-          ..write('color: $color')
+          ..write('color: $color, ')
+          ..write('limitCents: $limitCents')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, closingDay, dueDay, color);
+  int get hashCode =>
+      Object.hash(id, name, closingDay, dueDay, color, limitCents);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -965,7 +1010,8 @@ class CardRow extends DataClass implements Insertable<CardRow> {
           other.name == this.name &&
           other.closingDay == this.closingDay &&
           other.dueDay == this.dueDay &&
-          other.color == this.color);
+          other.color == this.color &&
+          other.limitCents == this.limitCents);
 }
 
 class CardsCompanion extends UpdateCompanion<CardRow> {
@@ -974,6 +1020,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
   final Value<int?> closingDay;
   final Value<int?> dueDay;
   final Value<int> color;
+  final Value<int?> limitCents;
   final Value<int> rowid;
   const CardsCompanion({
     this.id = const Value.absent(),
@@ -981,6 +1028,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
     this.closingDay = const Value.absent(),
     this.dueDay = const Value.absent(),
     this.color = const Value.absent(),
+    this.limitCents = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   CardsCompanion.insert({
@@ -989,6 +1037,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
     this.closingDay = const Value.absent(),
     this.dueDay = const Value.absent(),
     this.color = const Value.absent(),
+    this.limitCents = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name);
@@ -998,6 +1047,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
     Expression<int>? closingDay,
     Expression<int>? dueDay,
     Expression<int>? color,
+    Expression<int>? limitCents,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1006,6 +1056,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
       if (closingDay != null) 'closing_day': closingDay,
       if (dueDay != null) 'due_day': dueDay,
       if (color != null) 'color': color,
+      if (limitCents != null) 'limit_cents': limitCents,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1016,6 +1067,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
     Value<int?>? closingDay,
     Value<int?>? dueDay,
     Value<int>? color,
+    Value<int?>? limitCents,
     Value<int>? rowid,
   }) {
     return CardsCompanion(
@@ -1024,6 +1076,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
       closingDay: closingDay ?? this.closingDay,
       dueDay: dueDay ?? this.dueDay,
       color: color ?? this.color,
+      limitCents: limitCents ?? this.limitCents,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1046,6 +1099,9 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
     if (color.present) {
       map['color'] = Variable<int>(color.value);
     }
+    if (limitCents.present) {
+      map['limit_cents'] = Variable<int>(limitCents.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1060,6 +1116,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
           ..write('closingDay: $closingDay, ')
           ..write('dueDay: $dueDay, ')
           ..write('color: $color, ')
+          ..write('limitCents: $limitCents, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -2912,6 +2969,7 @@ typedef $$CardsTableCreateCompanionBuilder = CardsCompanion Function({
   Value<int?> closingDay,
   Value<int?> dueDay,
   Value<int> color,
+  Value<int?> limitCents,
   Value<int> rowid,
 });
 typedef $$CardsTableUpdateCompanionBuilder = CardsCompanion Function({
@@ -2920,6 +2978,7 @@ typedef $$CardsTableUpdateCompanionBuilder = CardsCompanion Function({
   Value<int?> closingDay,
   Value<int?> dueDay,
   Value<int> color,
+  Value<int?> limitCents,
   Value<int> rowid,
 });
 
@@ -2953,6 +3012,11 @@ class $$CardsTableFilterComposer extends Composer<_$AppDatabase, $CardsTable> {
 
   ColumnFilters<int> get color => $composableBuilder(
     column: $table.color,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get limitCents => $composableBuilder(
+    column: $table.limitCents,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -2990,6 +3054,11 @@ class $$CardsTableOrderingComposer
     column: $table.color,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get limitCents => $composableBuilder(
+    column: $table.limitCents,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$CardsTableAnnotationComposer
@@ -3017,6 +3086,11 @@ class $$CardsTableAnnotationComposer
 
   GeneratedColumn<int> get color =>
       $composableBuilder(column: $table.color, builder: (column) => column);
+
+  GeneratedColumn<int> get limitCents => $composableBuilder(
+    column: $table.limitCents,
+    builder: (column) => column,
+  );
 }
 
 class $$CardsTableTableManager
@@ -3052,6 +3126,7 @@ class $$CardsTableTableManager
                 Value<int?> closingDay = const Value.absent(),
                 Value<int?> dueDay = const Value.absent(),
                 Value<int> color = const Value.absent(),
+                Value<int?> limitCents = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CardsCompanion(
                 id: id,
@@ -3059,6 +3134,7 @@ class $$CardsTableTableManager
                 closingDay: closingDay,
                 dueDay: dueDay,
                 color: color,
+                limitCents: limitCents,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -3068,6 +3144,7 @@ class $$CardsTableTableManager
                 Value<int?> closingDay = const Value.absent(),
                 Value<int?> dueDay = const Value.absent(),
                 Value<int> color = const Value.absent(),
+                Value<int?> limitCents = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CardsCompanion.insert(
                 id: id,
@@ -3075,6 +3152,7 @@ class $$CardsTableTableManager
                 closingDay: closingDay,
                 dueDay: dueDay,
                 color: color,
+                limitCents: limitCents,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

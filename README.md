@@ -17,7 +17,12 @@ rastreamento.
 - **Gastos:** navegação por mês, total e variação contra o mês anterior, gráfico
   por categoria e lista com as compras de cada uma.
 - **Seus cartões:** você cadastra os seus, com dia de **fechamento** e de
-  **vencimento**. A fatura é calculada por ciclo.
+  **vencimento**. A fatura é calculada por ciclo. O **limite** é opcional: com ele o app mostra quanto
+  está disponível (faturas a pagar + fatura aberta + parcelas futuras), uma barra no detalhe do cartão e
+  um aviso ao lançar uma compra que passa do limite.
+- **Todos os lançamentos** (`Ver todos` no Início): busca por nome, categoria, cartão ou valor (sem
+  diferenciar acento) e filtros por tipo, categoria, forma de pagamento e período, com o total do que
+  aparece.
 - **Pagar a fatura (dar baixa):** inteira ou parcial, pela conta ou com dinheiro. O Início lista as
   **faturas a pagar** de todos os cartões e diz se estão *vencendo*, *vencem hoje*, *venceram* ou já foram
   pagas. É possível desfazer um pagamento.

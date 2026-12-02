@@ -1307,4 +1307,157 @@ void main() {
     expect((await t.runAsync(() => repo.loadLedger()))!.reminders.on, isFalse);
     expect(sch.plans, isEmpty);
   });
+
+  testWidgets('Limite do cartão: Início mostra o disponível e o detalhe mostra a barra', (t) async {
+    late String id;
+    await pumpApp(t, seed: false, before: () async {
+      id = await repo.addCard(name: 'Nubank', closingDay: 10, dueDay: 17, limitCents: 100000);
+      await repo.addPurchase(
+          date: todayStr(), type: TxType.expense, amountCents: 25000,
+          desc: 'x', cat: 'Outros', pay: id);
+    });
+    expect(t.widget<Text>(find.byKey(Key('cardAvail_$id'))).data, 'Disponível R\$ 750,00');
+    await tapVisible(t, find.byKey(Key('card_$id')));
+    await t.pumpAndSettle();
+    expect(t.widget<Text>(find.byKey(const Key('limitAvail'))).data, 'R\$ 750,00');
+    expect(find.byKey(const Key('limitBar')), findsOneWidget);
+    expect(find.textContaining('Limite R\$ 1.000,00'), findsOneWidget);
+  });
+
+  testWidgets('Cartão sem limite não mostra disponível', (t) async {
+    late String id;
+    await pumpApp(t, seed: false, before: () async {
+      id = await repo.addCard(name: 'Nubank', closingDay: 10, dueDay: 17);
+    });
+    expect(find.byKey(Key('cardAvail_$id')), findsNothing);
+  });
+
+  testWidgets('Cartão acima do limite aparece em vermelho com o excesso', (t) async {
+    late String id;
+    await pumpApp(t, seed: false, before: () async {
+      id = await repo.addCard(name: 'Nubank', closingDay: 10, dueDay: 17, limitCents: 10000);
+      await repo.addPurchase(
+          date: todayStr(), type: TxType.expense, amountCents: 15000,
+          desc: 'x', cat: 'Outros', pay: id);
+    });
+    expect(t.widget<Text>(find.byKey(Key('cardAvail_$id'))).data, 'Acima do limite em R\$ 50,00');
+  });
+
+  testWidgets('Formulário do cartão: limite opcional, valida e salva', (t) async {
+    await pumpApp(t, seed: false);
+    await tapVisible(t, find.byKey(const Key('startCardBtn')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('cardName')), 'Nubank');
+    await t.enterText(find.byKey(const Key('cardClosing')), '12');
+    await t.enterText(find.byKey(const Key('cardDue')), '20');
+    await t.enterText(find.byKey(const Key('cardLimit')), '0');
+    await t.tap(find.byKey(const Key('cardSave')));
+    await t.pump();
+    expect(find.text('O limite deve ser maior que zero (ou deixe em branco).'), findsOneWidget);
+    await t.enterText(find.byKey(const Key('cardLimit')), '5.000,50');
+    await t.tap(find.byKey(const Key('cardSave')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pumpAndSettle();
+    expect((await t.runAsync(() => repo.loadLedger()))!.cards.single.limitCents, 500050);
+  });
+
+  testWidgets('Lançar no crédito mostra o disponível e avisa quando passa do limite', (t) async {
+    await pumpApp(t, location: '/add', seed: false, before: () async {
+      await repo.addCard(name: 'Nubank', closingDay: 10, dueDay: 17, limitCents: 10000);
+    });
+    await tapVisible(t, find.byKey(const Key('method_credit')));
+    await typeAmount(t, '50');
+    expect(find.byKey(const Key('limitInfo')), findsOneWidget);
+    expect(find.textContaining('Disponível no cartão: R\$ 100,00'), findsOneWidget);
+    expect(find.byKey(const Key('limitOver')), findsNothing);
+    await typeAmount(t, '0'); // 500
+    expect(find.byKey(const Key('limitOver')), findsOneWidget);
+    expect(find.textContaining('Passa do limite em R\$ 400,00'), findsOneWidget);
+  });
+
+  group('Todos os lançamentos', () {
+    Future<void> seedList() async {
+      await repo.setOpenBalance(0);
+      final c = await repo.addCard(name: 'Nubank', closingDay: 10, dueDay: 17);
+      await repo.addTx(date: todayStr(), type: TxType.expense, amountCents: 4590,
+          desc: 'Café da manhã', cat: 'Alimentação', pay: payAccount);
+      await repo.addTx(date: todayStr(), type: TxType.expense, amountCents: 150000,
+          desc: 'Aluguel', cat: 'Casa', pay: payCash);
+      await repo.addTx(date: todayStr(), type: TxType.income, amountCents: 500000,
+          desc: 'Salário', cat: 'Salário', pay: payAccount);
+      await repo.addTx(date: todayStr(), type: TxType.expense, amountCents: 32000,
+          desc: 'Notebook', cat: 'Compras online', pay: c);
+    }
+
+    testWidgets('mostra tudo com o resumo e abre o detalhe ao tocar', (t) async {
+      await pumpApp(t, location: '/all', seed: false, before: seedList);
+      expect(find.text('Café da manhã'), findsOneWidget);
+      expect(find.text('Aluguel'), findsOneWidget);
+      expect(find.text('Salário'), findsWidgets);
+      expect(t.widget<Text>(find.byKey(const Key('searchSummary'))).data,
+          '4 lançamentos · gastos R\$ 1.865,90 · entradas R\$ 5.000,00');
+      await tapVisible(t, find.text('Aluguel'));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('txAmount')), findsOneWidget);
+    });
+
+    testWidgets('busca sem acento, por cartão e por valor', (t) async {
+      await pumpApp(t, location: '/all', seed: false, before: seedList);
+      await t.enterText(find.byKey(const Key('searchField')), 'cafe');
+      await t.pump();
+      expect(find.text('Café da manhã'), findsOneWidget);
+      expect(find.text('Aluguel'), findsNothing);
+      await t.enterText(find.byKey(const Key('searchField')), 'nubank');
+      await t.pump();
+      expect(find.text('Notebook'), findsOneWidget);
+      expect(find.text('Café da manhã'), findsNothing);
+      await t.enterText(find.byKey(const Key('searchField')), '1.500');
+      await t.pump();
+      expect(find.text('Aluguel'), findsOneWidget);
+      expect(find.text('Notebook'), findsNothing);
+    });
+
+    testWidgets('filtros de tipo, categoria e pagamento; limpar volta tudo', (t) async {
+      await pumpApp(t, location: '/all', seed: false, before: seedList);
+      await tapVisible(t, find.byKey(const Key('kind_in')));
+      expect(find.text('Café da manhã'), findsNothing);
+      expect(find.text('Salário'), findsWidgets);
+      await tapVisible(t, find.byKey(const Key('kind_all')));
+
+      await tapVisible(t, find.byKey(const Key('catFilter')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('pick_Casa')));
+      await t.pumpAndSettle();
+      expect(find.text('Aluguel'), findsOneWidget);
+      expect(find.text('Notebook'), findsNothing);
+      await tapVisible(t, find.byKey(const Key('clearFilters')));
+      expect(find.text('Notebook'), findsOneWidget);
+      expect(find.byKey(const Key('clearFilters')), findsNothing);
+
+      await tapVisible(t, find.byKey(const Key('payFilter')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('pick_cash')));
+      await t.pumpAndSettle();
+      expect(find.text('Aluguel'), findsOneWidget);
+      expect(find.text('Café da manhã'), findsNothing);
+    });
+
+    testWidgets('nada encontrado avisa; sem lançamentos diz que está vazio', (t) async {
+      await pumpApp(t, location: '/all', seed: false, before: seedList);
+      await t.enterText(find.byKey(const Key('searchField')), 'zzzz');
+      await t.pump();
+      expect(find.text('Nada encontrado com esses filtros.'), findsOneWidget);
+      expect(t.widget<Text>(find.byKey(const Key('searchSummary'))).data, 'Nenhum lançamento');
+    });
+
+    testWidgets('Início tem "Ver todos" que leva para a lista', (t) async {
+      await pumpApp(t, seed: false, before: seedList);
+      await tapVisible(t, find.byKey(const Key('seeAll')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('searchField')), findsOneWidget);
+      await tapVisible(t, find.byKey(const Key('allBack')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('balance')), findsOneWidget);
+    });
+  });
 }

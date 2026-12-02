@@ -344,6 +344,22 @@ class Ledger {
   InvoiceInfo? nextToPay(CardAccount c, DateTime now) =>
       pendingInvoices(now).where((i) => i.card.id == c.id).firstOrNull;
 
+  /// Quanto do limite do cartão já está comprometido: o que falta pagar das
+  /// faturas fechadas, a fatura aberta e as parcelas das faturas seguintes.
+  int cardUsed(CardAccount c, DateTime now) {
+    if (c.isIncomplete) return invoice(c, now);
+    final closed = pendingInvoices(now)
+        .where((i) => i.card.id == c.id)
+        .fold(0, (s, i) => s + i.remaining);
+    final open = invoiceInfo(c, cycleOf(c, now), now);
+    final openLeft = open.total - open.paid;
+    return closed + (openLeft < 0 ? 0 : openLeft) + committedInstallments(c, now);
+  }
+
+  /// Limite menos o comprometido; negativo = acima do limite. Nulo sem limite.
+  int? cardAvailable(CardAccount c, DateTime now) =>
+      c.limitCents == null ? null : c.limitCents! - cardUsed(c, now);
+
   /// Total ainda a pagar nas faturas fechadas.
   int pendingTotal(DateTime now) =>
       pendingInvoices(now).fold(0, (s, i) => s + i.remaining);

@@ -69,6 +69,7 @@ class LedgerRepository {
         closingDay: r.closingDay,
         dueDay: r.dueDay,
         color: r.color,
+        limitCents: r.limitCents,
       );
 
   /// Emite um novo [Ledger] a cada mudança em qualquer tabela.
@@ -334,7 +335,8 @@ class LedgerRepository {
   Future<void> deleteInvoicePayment(int id) =>
       (_db.delete(_db.invoicePayments)..where((p) => p.id.equals(id))).go();
 
-  static String? validateCard(String name, int? closing, int? due, List<CardAccount> others) {
+  static String? validateCard(String name, int? closing, int? due, List<CardAccount> others,
+      {int? limitCents}) {
     final n = name.trim();
     if (n.isEmpty) return 'Dê um nome ao cartão.';
     if (n.length > 30) return 'Use até 30 letras no nome.';
@@ -345,6 +347,7 @@ class LedgerRepository {
       return 'O fechamento deve ser um dia de 1 a 31.';
     }
     if (due == null || due < 1 || due > 31) return 'O vencimento deve ser um dia de 1 a 31.';
+    if (limitCents != null && limitCents <= 0) return 'O limite deve ser maior que zero (ou deixe em branco).';
     return null;
   }
 
@@ -354,9 +357,10 @@ class LedgerRepository {
     required int closingDay,
     required int dueDay,
     int color = 0xFF6FA8F2,
+    int? limitCents,
   }) async {
     final cards = (await loadLedger()).cards;
-    final err = validateCard(name, closingDay, dueDay, cards);
+    final err = validateCard(name, closingDay, dueDay, cards, limitCents: limitCents);
     if (err != null) throw ArgumentError(err);
     final id = 'c${DateTime.now().microsecondsSinceEpoch}';
     await _db.into(_db.cards).insert(CardsCompanion.insert(
@@ -365,6 +369,7 @@ class LedgerRepository {
           closingDay: Value(closingDay),
           dueDay: Value(dueDay),
           color: Value(color),
+          limitCents: Value(limitCents),
         ));
     return id;
   }
@@ -375,15 +380,17 @@ class LedgerRepository {
     required int closingDay,
     required int dueDay,
     required int color,
+    int? limitCents,
   }) async {
     final cards = (await loadLedger()).cards.where((c) => c.id != id).toList();
-    final err = validateCard(name, closingDay, dueDay, cards);
+    final err = validateCard(name, closingDay, dueDay, cards, limitCents: limitCents);
     if (err != null) throw ArgumentError(err);
     await (_db.update(_db.cards)..where((c) => c.id.equals(id))).write(CardsCompanion(
       name: Value(name.trim()),
       closingDay: Value(closingDay),
       dueDay: Value(dueDay),
       color: Value(color),
+      limitCents: Value(limitCents),
     ));
   }
 

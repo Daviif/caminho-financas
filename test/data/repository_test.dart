@@ -747,4 +747,47 @@ void main() {
     l = await r.loadLedger();
     expect((l.openBalanceCents, l.reminders.on, l.reminders.daysBefore), (6000, true, 3));
   });
+
+  test('limite do cartão: salva, edita, remove e recusa valor inválido', () async {
+    final id = await repo.addCard(name: 'Banco', closingDay: 10, dueDay: 17, limitCents: 500000);
+    expect((await repo.loadLedger()).cards.single.limitCents, 500000);
+    await repo.updateCard(id, name: 'Banco', closingDay: 10, dueDay: 17, color: 1, limitCents: 800000);
+    expect((await repo.loadLedger()).cards.single.limitCents, 800000);
+    await repo.updateCard(id, name: 'Banco', closingDay: 10, dueDay: 17, color: 1);
+    expect((await repo.loadLedger()).cards.single.limitCents, isNull);
+    await expectLater(
+        repo.addCard(name: 'Outro', closingDay: 1, dueDay: 8, limitCents: 0), throwsArgumentError);
+  });
+
+  test('migração v6 → v7 acrescenta o limite do cartão, sem perder dados', () async {
+    final old = AppDatabase(NativeDatabase.memory(setup: (raw) {
+      raw.execute('CREATE TABLE transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+          'date TEXT NOT NULL, type TEXT NOT NULL, amount_cents INTEGER NOT NULL, '
+          'description TEXT NOT NULL, category TEXT NOT NULL, pay TEXT NOT NULL, '
+          'installment_no INTEGER NOT NULL DEFAULT 1, installment_total INTEGER NOT NULL DEFAULT 1, '
+          'group_id TEXT, via_card TEXT, recurrence_id INTEGER)');
+      raw.execute('CREATE TABLE cards (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, '
+          'closing_day INTEGER, due_day INTEGER, color INTEGER NOT NULL DEFAULT 4285636850)');
+      raw.execute('CREATE TABLE settings (id INTEGER NOT NULL PRIMARY KEY, '
+          'open_balance_cents INTEGER NOT NULL DEFAULT 0, phrase_url TEXT, phrase_token TEXT, tracked_from TEXT, '
+          'reminders_on INTEGER NOT NULL DEFAULT 0, remind_days INTEGER NOT NULL DEFAULT 2)');
+      raw.execute('CREATE TABLE invoice_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+          'card_id TEXT NOT NULL, due_date TEXT NOT NULL, amount_cents INTEGER NOT NULL, '
+          "paid_date TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'acc')");
+      raw.execute('CREATE TABLE recurrences (id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, '
+          'amount_cents INTEGER NOT NULL, description TEXT NOT NULL, category TEXT NOT NULL, '
+          'pay TEXT NOT NULL, via_card TEXT, day INTEGER NOT NULL, start_month TEXT NOT NULL, last_month TEXT NOT NULL)');
+      raw.execute("INSERT INTO cards (id,name,closing_day,due_day) VALUES ('c1','Cartão',10,17)");
+      raw.execute("INSERT INTO settings (id, open_balance_cents, tracked_from) VALUES (1, 100, '2026-01-01')");
+      raw.execute('PRAGMA user_version = 6');
+    }));
+    addTearDown(old.close);
+    final r = LedgerRepository(old, clock: () => DateTime(2026, 3, 20));
+    var l = await r.loadLedger();
+    expect(l.cards.single.name, 'Cartão');
+    expect(l.cards.single.limitCents, isNull);
+    await r.updateCard('c1', name: 'Cartão', closingDay: 10, dueDay: 17, color: 1, limitCents: 123456);
+    l = await r.loadLedger();
+    expect(l.cards.single.limitCents, 123456);
+  });
 }

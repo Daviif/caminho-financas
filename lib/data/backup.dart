@@ -25,7 +25,7 @@ class BackupCodec {
   final AppDatabase _db;
 
   static const appId = 'caminho-financas';
-  static const formatVersion = 2;
+  static const formatVersion = 3;
 
   Future<String> export(DateTime now) async {
     final tx = await _db.select(_db.transactions).get();
@@ -41,7 +41,7 @@ class BackupCodec {
       'trackedFrom': st?.trackedFrom,
       'cards': [
         for (final c in cards)
-          {'id': c.id, 'name': c.name, 'closingDay': c.closingDay, 'dueDay': c.dueDay, 'color': c.color}
+          {'id': c.id, 'name': c.name, 'closingDay': c.closingDay, 'dueDay': c.dueDay, 'color': c.color, 'limitCents': c.limitCents}
       ],
       'transactions': [
         for (final t in tx)
@@ -159,6 +159,7 @@ class BackupCodec {
         closingDay: Value(closing),
         dueDay: Value(due),
         color: Value(_int(c, 'color', 'cartão')),
+        limitCents: Value(_intN(c, 'limitCents', 'cartão', min: 1)),
       ));
     }
 

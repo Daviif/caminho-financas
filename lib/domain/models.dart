@@ -71,6 +71,7 @@ class CardAccount {
     this.closingDay,
     this.dueDay,
     this.color = 0xFF6FA8F2,
+    this.limitCents,
   });
   final String id;
   final String name;
@@ -78,16 +79,20 @@ class CardAccount {
   final int? dueDay; // 1..31: dia do vencimento (limitado ao último dia do mês)
   final int color;
 
+  /// Limite do cartão em centavos; nulo = não informado.
+  final int? limitCents;
+
   /// Falta algo para estimar e lembrar a fatura.
   bool get isIncomplete => closingDay == null || dueDay == null;
 
-  CardAccount copyWith({String? name, int? closingDay, int? dueDay, int? color}) =>
+  CardAccount copyWith({String? name, int? closingDay, int? dueDay, int? color, int? limitCents}) =>
       CardAccount(
         id: id,
         name: name ?? this.name,
         closingDay: closingDay ?? this.closingDay,
         dueDay: dueDay ?? this.dueDay,
         color: color ?? this.color,
+        limitCents: limitCents ?? this.limitCents,
       );
 }
 

@@ -9,10 +9,11 @@ import 'core/widget_sync.dart';
 import 'domain/models.dart';
 import 'features/add/add_screen.dart';
 import 'features/home/home_screen.dart';
+import 'features/search/all_tx_screen.dart';
 import 'features/shell.dart';
 import 'features/spending/spending_screen.dart';
 
-const _knownPaths = {'/', '/add', '/spending'};
+const _knownPaths = {'/', '/add', '/spending', '/all'};
 
 /// Converte links como `caminho://app/add` (widget, Atalhos, Toque nas Costas)
 /// ou `caminho://add` em uma rota interna. Retorna null se nada a mudar.
@@ -43,6 +44,7 @@ GoRouter buildRouter({String initialLocation = '/'}) => GoRouter(
                     s,
                     AddScreen(
                         editing: s.extra is PurchaseRef ? s.extra as PurchaseRef : null))),
+            GoRoute(path: '/all', pageBuilder: (c, s) => _page(s, const AllTxScreen())),
             GoRoute(
                 path: '/spending',
                 pageBuilder: (c, s) => _page(s, const SpendingScreen())),

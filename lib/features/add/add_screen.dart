@@ -200,6 +200,14 @@ class _AddScreenState extends ConsumerState<AddScreen> {
             : 'Crédito: entra na fatura que vence em ${dayMonthShort(due)}';
       }
     }
+    // Limite do cartão: ao editar, a própria compra já está contada no usado.
+    int? avail;
+    final l = ref.read(ledgerProvider).value;
+    if (l != null && card != null) {
+      avail = l.cardAvailable(card, DateTime.now());
+      final e = widget.editing;
+      if (avail != null && e != null && e.pay == card.id) avail += e.totalCents;
+    }
     return [
       const SizedBox(height: 16),
       Text('Parcelas', style: body(12, color: AppColors.muted)),
@@ -226,6 +234,19 @@ class _AddScreenState extends ConsumerState<AddScreen> {
       if (where != null) ...[
         const SizedBox(height: 4),
         Text(where, key: const Key('instWhere'), style: body(12, color: AppColors.muted)),
+      ],
+      if (avail != null) ...[
+        const SizedBox(height: 4),
+        if (cents > avail)
+          Text(
+              avail < 0
+                  ? 'Cartão já acima do limite em ${brl(-avail)}. Esta compra passa mais ${brl(cents)}.'
+                  : 'Passa do limite em ${brl(cents - avail)} (disponível ${brl(avail)}).',
+              key: const Key('limitOver'),
+              style: body(12, w: FontWeight.w500, color: AppColors.out))
+        else
+          Text('Disponível no cartão: ${brl(avail)}',
+              key: const Key('limitInfo'), style: body(12, color: AppColors.muted)),
       ],
     ];
   }

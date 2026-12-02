@@ -214,7 +214,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           child: _calendar(l, ym, dayTx),
         ),
         const SizedBox(height: 28),
-        _sectionHeader('Últimos lançamentos', null),
+        _sectionHeader(
+            'Últimos lançamentos',
+            TextButton(
+              key: const Key('seeAll'),
+              onPressed: () => context.go('/all'),
+              child: Text('Ver todos', style: body(13, w: FontWeight.w700, color: AppColors.accent)),
+            )),
         const SizedBox(height: 4),
         TxList(txs: l.recent(5, now), cards: l.cards, empty: 'Nenhum lançamento ainda.'),
       ],
@@ -437,6 +443,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     style: body(12, color: AppColors.inn)),
               ),
             ]),
+          ],
+          if (c.limitCents != null) ...[
+            const SizedBox(height: 6),
+            Builder(builder: (_) {
+              final av = l.cardAvailable(c, now)!;
+              return Text(
+                  av < 0 ? 'Acima do limite em ${brl(-av)}' : 'Disponível ${brl(av)}',
+                  key: Key('cardAvail_${c.id}'),
+                  style: body(12, w: FontWeight.w500, color: av < 0 ? AppColors.out : AppColors.muted));
+            }),
           ],
           const SizedBox(height: 6),
           Text(sub,

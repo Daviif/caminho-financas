@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/money.dart';
 import '../../core/providers.dart';
 import '../../core/theme.dart';
 import '../../domain/models.dart';
@@ -29,6 +30,8 @@ class _CardFormState extends ConsumerState<_CardForm> {
   late final _name = TextEditingController(text: widget.card?.name ?? '');
   late final _closing = TextEditingController(text: widget.card?.closingDay?.toString() ?? '');
   late final _due = TextEditingController(text: widget.card?.dueDay?.toString() ?? '');
+  late final _limit = TextEditingController(
+      text: widget.card?.limitCents == null ? '' : fieldFromCents(widget.card!.limitCents!));
   late int _color = widget.card?.color ?? cardColors[0];
   String? _error;
   bool _busy = false;
@@ -38,6 +41,7 @@ class _CardFormState extends ConsumerState<_CardForm> {
     _name.dispose();
     _closing.dispose();
     _due.dispose();
+    _limit.dispose();
     super.dispose();
   }
 
@@ -67,14 +71,18 @@ class _CardFormState extends ConsumerState<_CardForm> {
     try {
       final closing = int.tryParse(_closing.text);
       final due = int.tryParse(_due.text);
+      final limitText = _limit.text.replaceAll('.', '').trim();
+      final limit = limitText.isEmpty ? null : centsFromTyped(limitText);
       final String id;
       if (widget.card == null) {
         id = await repo.addCard(
-            name: _name.text, closingDay: closing ?? 0, dueDay: due ?? 0, color: _color);
+            name: _name.text, closingDay: closing ?? 0, dueDay: due ?? 0, color: _color,
+            limitCents: limit);
       } else {
         id = widget.card!.id;
         await repo.updateCard(id,
-            name: _name.text, closingDay: closing ?? 0, dueDay: due ?? 0, color: _color);
+            name: _name.text, closingDay: closing ?? 0, dueDay: due ?? 0, color: _color,
+            limitCents: limit);
       }
       if (mounted) Navigator.pop(context, id);
     } on ArgumentError catch (e) {
@@ -140,6 +148,15 @@ class _CardFormState extends ConsumerState<_CardForm> {
               ),
             ),
           ]),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('cardLimit'),
+            controller: _limit,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
+            style: body(16),
+            decoration: _dec('Limite (opcional)', hint: 'Ex.: 5.000,00').copyWith(prefixText: 'R\$ '),
+          ),
           const SizedBox(height: 16),
           Text('Cor', style: body(12, color: AppColors.muted)),
           const SizedBox(height: 8),

@@ -17,7 +17,7 @@ void main() {
   tearDown(() => db.close());
 
   Future<void> populate() async {
-    final card = await repo.addCard(name: 'Cartão Teste', closingDay: 12, dueDay: 20);
+    final card = await repo.addCard(name: 'Cartão Teste', closingDay: 12, dueDay: 20, limitCents: 250000);
     await repo.setOpenBalance(150000);
     await repo.addPurchase(
         date: '2026-03-05', type: TxType.expense, amountCents: 10000,
@@ -50,6 +50,7 @@ void main() {
     expect(b.tx.map(key).toList(), a.tx.map(key).toList());
     expect(b.payments.map((p) => '${p.id}|${p.amountCents}|${p.dueDate}|${p.source}').toList(),
         a.payments.map((p) => '${p.id}|${p.amountCents}|${p.dueDate}|${p.source}').toList());
+    expect(b.cards.single.limitCents, 250000);
     expect(b.balance(), a.balance());
   });
 

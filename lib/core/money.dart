@@ -47,3 +47,6 @@ String typedFromCents(int cents) {
   final fs = frac.toString().padLeft(2, '0');
   return '$whole,${fs.endsWith('0') ? fs.substring(0, 1) : fs}';
 }
+
+/// 16050 → "160,50": o valor num campo de texto, sempre com duas casas.
+String fieldFromCents(int c) => '${c ~/ 100},${(c % 100).toString().padLeft(2, '0')}';

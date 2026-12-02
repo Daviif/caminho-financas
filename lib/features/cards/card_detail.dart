@@ -84,6 +84,7 @@ class _CardDetailState extends ConsumerState<_CardDetail> {
               : 'Fecha dia ${card.closingDay} · Vence dia ${card.dueDay}',
           style: body(13, color: AppColors.muted),
         ),
+        if (card.limitCents != null) _limitBar(l, card, now),
         const SizedBox(height: 20),
         Text('Faturas', style: display(16)),
         const SizedBox(height: 4),
@@ -134,6 +135,43 @@ class _CardDetailState extends ConsumerState<_CardDetail> {
           dateLabel: (t) => l.dateLabel(t, now),
         ),
       ],
+    );
+  }
+
+  /// Barra do limite: quanto já está comprometido e quanto sobra.
+  Widget _limitBar(Ledger l, CardAccount card, DateTime now) {
+    final limit = card.limitCents!;
+    final used = l.cardUsed(card, now);
+    final avail = limit - used;
+    final frac = (used / limit).clamp(0.0, 1.0);
+    final over = avail < 0;
+    final color = over ? AppColors.out : (frac >= .8 ? AppColors.accent : AppColors.inn);
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Text(over ? 'Acima do limite' : 'Disponível',
+              style: body(12, color: AppColors.muted)),
+          Text('Limite ${brl(limit)}', style: body(12, color: AppColors.muted)),
+        ]),
+        const SizedBox(height: 2),
+        Text(brl(over ? -avail : avail),
+            key: const Key('limitAvail'),
+            style: display(22, color: over ? AppColors.out : AppColors.text)),
+        const SizedBox(height: 8),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(99),
+          child: LinearProgressIndicator(
+              key: const Key('limitBar'),
+              value: frac,
+              minHeight: 8,
+              backgroundColor: AppColors.surface2,
+              valueColor: AlwaysStoppedAnimation(color)),
+        ),
+        const SizedBox(height: 6),
+        Text('Comprometido ${brl(used)}: faturas a pagar, a aberta e parcelas futuras.',
+            key: const Key('limitUsed'), style: body(12, color: AppColors.muted)),
+      ]),
     );
   }
 
