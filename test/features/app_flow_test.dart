@@ -1460,4 +1460,99 @@ void main() {
       expect(find.byKey(const Key('balance')), findsOneWidget);
     });
   });
+
+  testWidgets('Menu não oferece mais carregar dados de exemplo', (t) async {
+    await pumpApp(t, seed: false);
+    await tapVisible(t, find.byKey(const Key('moreMenu')));
+    await t.pumpAndSettle();
+    expect(find.text('Carregar dados de exemplo'), findsNothing);
+    expect(find.text('Apagar todos os dados'), findsOneWidget);
+    expect(find.text('Orçamento por categoria'), findsOneWidget);
+  });
+
+  testWidgets('Editar recorrente: muda valor e dia, e o próximo lançamento usa o novo', (t) async {
+    await pumpApp(t, seed: false, before: () async {
+      await repo.addRecurring(
+          date: todayStr(), type: TxType.expense, amountCents: 150000,
+          desc: 'Aluguel', cat: 'Casa', pay: payAccount);
+    });
+    final id = (await t.runAsync(() => repo.loadLedger()))!.recurrences.single.id;
+    await openAiSheet(t, 'Lançamentos recorrentes');
+    await t.tap(find.byKey(Key('recEdit_$id')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('recFormInfo')), findsOneWidget);
+    await t.enterText(find.byKey(const Key('recAmount')), '1.600,50');
+    await t.enterText(find.byKey(const Key('recDay')), '0');
+    await t.tap(find.byKey(const Key('recSave')));
+    await t.pump();
+    expect(find.text('O dia deve ser de 1 a 31.'), findsOneWidget); // inválido não grava
+    await t.enterText(find.byKey(const Key('recDay')), '12');
+    await t.tap(find.byKey(const Key('recPay_cash')));
+    await t.tap(find.byKey(const Key('recSave')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pumpAndSettle();
+    final r = (await t.runAsync(() => repo.loadLedger()))!.recurrences.single;
+    expect((r.amountCents, r.day, r.pay), (160050, 12, payCash));
+    expect(t.widget<Text>(find.byKey(Key('recAmount_$id'))).data, '− R\$ 1.600,50');
+  });
+
+  testWidgets('Orçamento: define pela folha, mostra em Gastos e avisa no Início ao passar de 80%', (t) async {
+    await pumpApp(t, seed: false, before: () async {
+      await repo.addTx(date: todayStr(), type: TxType.expense, amountCents: 9000,
+          desc: 'Mercado', cat: 'Alimentação', pay: payAccount);
+    });
+    expect(find.byKey(const Key('budgetAlert')), findsNothing);
+
+    await openAiSheet(t, 'Orçamento por categoria');
+    expect(t.widget<Text>(find.byKey(const Key('budgetVal_Alimentação'))).data, 'Definir');
+    await t.tap(find.byKey(const Key('budget_Alimentação')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('budgetField')), '0');
+    await t.tap(find.byKey(const Key('budgetSave')));
+    await t.pump();
+    expect(find.byKey(const Key('budgetError')), findsOneWidget);
+    await t.enterText(find.byKey(const Key('budgetField')), '100,00');
+    await t.tap(find.byKey(const Key('budgetSave')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pumpAndSettle();
+    expect(t.widget<Text>(find.byKey(const Key('budgetVal_Alimentação'))).data, 'R\$ 100,00');
+    expect((await t.runAsync(() => repo.loadLedger()))!.budgets, {'Alimentação': 10000});
+
+    await t.tapAt(const Offset(10, 10)); // fecha a folha
+    await t.pumpAndSettle();
+    expect(t.widget<Text>(find.byKey(const Key('alertText_Alimentação'))).data, 'Restam R\$ 10,00');
+  });
+
+  testWidgets('Gastos mostra as barras de orçamento, inclusive estourado e sem gasto', (t) async {
+    await pumpApp(t, location: '/spending', seed: false, before: () async {
+      await repo.addTx(date: todayStr(), type: TxType.expense, amountCents: 15000,
+          desc: 'Cinema', cat: 'Lazer', pay: payAccount);
+      await repo.setBudget('Lazer', 10000);
+      await repo.setBudget('Saúde', 20000);
+    });
+    expect(t.widget<Text>(find.byKey(const Key('budgetText_Lazer'))).data, 'Passou R\$ 50,00');
+    expect(t.widget<Text>(find.byKey(const Key('budgetText_Saúde'))).data, 'Restam R\$ 200,00');
+    expect(find.byKey(const Key('budgetEdit')), findsOneWidget);
+  });
+
+  testWidgets('Gastos sem orçamento oferece definir; remover volta ao estado inicial', (t) async {
+    await pumpApp(t, location: '/spending', seed: false, before: () async {
+      await repo.addTx(date: todayStr(), type: TxType.expense, amountCents: 1500,
+          desc: 'x', cat: 'Lazer', pay: payAccount);
+    });
+    await tapVisible(t, find.byKey(const Key('budgetStart')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('budget_Lazer')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('budgetField')), '50');
+    await t.tap(find.byKey(const Key('budgetSave')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('budget_Lazer')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('budgetClear')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pumpAndSettle();
+    expect((await t.runAsync(() => repo.loadLedger()))!.budgets, isEmpty);
+  });
 }

@@ -239,3 +239,30 @@ Color invoiceStatusColor(InvoiceInfo i) => switch (i.status) {
       InvoiceStatus.paid => AppColors.inn,
       _ => AppColors.muted,
     };
+
+
+/// Barra do orçamento de uma categoria: verde, amarela a partir de 80%, vermelha ao passar.
+Color budgetColor(BudgetStatus b) =>
+    b.over ? AppColors.out : (b.warn ? AppColors.accent : AppColors.inn);
+
+String budgetText(BudgetStatus b) => b.over
+    ? 'Passou ${brl(-b.remaining)}'
+    : b.remaining == 0
+        ? 'Orçamento todo usado'
+        : 'Restam ${brl(b.remaining)}';
+
+class BudgetBar extends StatelessWidget {
+  const BudgetBar(this.status, {super.key});
+  final BudgetStatus status;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+        borderRadius: BorderRadius.circular(99),
+        child: LinearProgressIndicator(
+          value: status.fraction.clamp(0.0, 1.0),
+          minHeight: 6,
+          backgroundColor: AppColors.surface2,
+          valueColor: AlwaysStoppedAnimation(budgetColor(status)),
+        ),
+      );
+}

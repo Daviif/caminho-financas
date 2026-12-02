@@ -8,7 +8,7 @@ rastreamento.
 > bem-vindas: veja [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## O que faz
-- **Começa vazio.** Na primeira abertura aparece o guia "Comece por aqui" (saldo, cartão, primeiro gasto). O menu `⋯` do Início carrega dados de exemplo ou apaga tudo.
+- **Começa vazio.** Na primeira abertura aparece o guia "Comece por aqui" (saldo, cartão, primeiro gasto). O menu `⋯` do Início tem backup, configurações e apagar tudo.
 - **Início:** saldo em conta (com "Ajustar"), pendências, cartões com fatura estimada, calendário
   de gastos (mapa de calor por dia) e últimos lançamentos.
 - **Lançar:** saída ou entrada, teclado numérico próprio, categoria, pagamento
@@ -29,6 +29,10 @@ rastreamento.
 - **Formas de pagamento:** crédito (vai para a fatura), débito (sai do saldo na hora, com ou sem o
   cartão usado) e dinheiro (conta no mês, sem mexer no saldo da conta).
 - **Compras parceladas** no crédito, de 2x a 24x, uma parcela por fatura.
+- **Orçamento por categoria** (`⋯ › Orçamento por categoria`): quanto você quer gastar por mês em cada
+  categoria. Em **Gastos** aparecem as barras (verde, amarela a partir de 80%, vermelha ao passar, com
+  "Restam" ou "Passou"), e o **Início** avisa das categorias que já usaram 80% ou mais. Compras no crédito
+  contam no mês da fatura, igual aos totais de Gastos.
 - **Lembretes de fatura** (`⋯ › Lembretes de fatura`): o iPhone avisa às 9h, alguns dias antes do vencimento
   (você escolhe de 1 a 7), no dia e se passar do dia sem pagar. Os avisos são agendados no próprio aparelho,
   inclusive da fatura que ainda vai fechar, então tocam mesmo sem abrir o app. O texto não mostra valores,
@@ -36,8 +40,8 @@ rastreamento.
 - **Lançamentos recorrentes:** ao lançar, ligue **Repetir todo mês** (aluguel, assinatura, salário). O app
   lança o primeiro na hora e os próximos sozinhos, no mesmo dia (dia 31 cai no último dia dos meses curtos),
   ao abrir ou voltar ao app; se ficar dias sem abrir, completa os meses que passaram. Quem lança no cartão
-  cai na fatura certa. Em `⋯ › Lançamentos recorrentes` dá para ver o próximo e parar; o que já foi lançado
-  fica. Um mês apagado à mão não volta.
+  cai na fatura certa. Em `⋯ › Lançamentos recorrentes` dá para ver o próximo, **editar** (valor, nome, categoria, forma de
+  pagamento e dia, valendo a partir do próximo lançamento) e parar; o que já foi lançado fica. Um mês apagado à mão não volta.
 - **Backup e exportação** (menu `⋯`): *Fazer backup* gera um arquivo `.json` que você guarda em Arquivos, iCloud
   ou AirDrop; *Restaurar backup* troca tudo pelos dados do arquivo (valida antes, e se algo estiver errado nada
   muda). *Exportar planilha (CSV)* abre no Excel/Numbers. O backup **não** inclui o servidor de IA nem o token.
@@ -65,7 +69,7 @@ rastreamento.
 ## Estrutura
 ```
 lib/domain     regras puras (saldo, fatura, parcelas, parser de frase), sem Flutter
-lib/data       SQLite com Drift, repositório, migrações e dados de exemplo
+lib/data       SQLite com Drift, repositório, migrações
 lib/features   telas: Início, Lançar, Gastos, cartões
 lib/core       tema, formatação de moeda e datas, widgets comuns
 backend/       função da frase por IA (Cloudflare Worker, TypeScript)

@@ -790,4 +790,119 @@ void main() {
     l = await r.loadLedger();
     expect(l.cards.single.limitCents, 123456);
   });
+
+  group('orçamento', () {
+    test('define, atualiza e remove', () async {
+      await repo.setBudget('Alimentação', 80000);
+      expect((await repo.loadLedger()).budgets, {'Alimentação': 80000});
+      await repo.setBudget('Alimentação', 90000);
+      await repo.setBudget('Lazer', 20000);
+      expect((await repo.loadLedger()).budgets, {'Alimentação': 90000, 'Lazer': 20000});
+      await repo.setBudget('Lazer', null);
+      await repo.setBudget('Alimentação', 0);
+      expect((await repo.loadLedger()).budgets, isEmpty);
+    });
+
+    test('recusa categoria desconhecida e valor negativo', () async {
+      await expectLater(repo.setBudget('Inexistente', 1000), throwsArgumentError);
+      await expectLater(repo.setBudget('Salário', 1000), throwsArgumentError); // categoria de entrada
+      await expectLater(repo.setBudget('Casa', -5), throwsArgumentError);
+      expect((await repo.loadLedger()).budgets, isEmpty);
+    });
+
+    test('apagar tudo remove os orçamentos', () async {
+      await repo.setBudget('Casa', 1000);
+      await repo.clearAll();
+      expect((await repo.loadLedger()).budgets, isEmpty);
+    });
+
+    test('migração v7 → v8 cria a tabela de orçamentos, sem perder dados', () async {
+      final old = AppDatabase(NativeDatabase.memory(setup: (raw) {
+        raw.execute('CREATE TABLE transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+            'date TEXT NOT NULL, type TEXT NOT NULL, amount_cents INTEGER NOT NULL, '
+            'description TEXT NOT NULL, category TEXT NOT NULL, pay TEXT NOT NULL, '
+            'installment_no INTEGER NOT NULL DEFAULT 1, installment_total INTEGER NOT NULL DEFAULT 1, '
+            'group_id TEXT, via_card TEXT, recurrence_id INTEGER)');
+        raw.execute('CREATE TABLE cards (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, '
+            'closing_day INTEGER, due_day INTEGER, color INTEGER NOT NULL DEFAULT 4285636850, limit_cents INTEGER)');
+        raw.execute('CREATE TABLE settings (id INTEGER NOT NULL PRIMARY KEY, '
+            'open_balance_cents INTEGER NOT NULL DEFAULT 0, phrase_url TEXT, phrase_token TEXT, tracked_from TEXT, '
+            'reminders_on INTEGER NOT NULL DEFAULT 0, remind_days INTEGER NOT NULL DEFAULT 2)');
+        raw.execute('CREATE TABLE invoice_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+            'card_id TEXT NOT NULL, due_date TEXT NOT NULL, amount_cents INTEGER NOT NULL, '
+            "paid_date TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'acc')");
+        raw.execute('CREATE TABLE recurrences (id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, '
+            'amount_cents INTEGER NOT NULL, description TEXT NOT NULL, category TEXT NOT NULL, '
+            'pay TEXT NOT NULL, via_card TEXT, day INTEGER NOT NULL, start_month TEXT NOT NULL, last_month TEXT NOT NULL)');
+        raw.execute("INSERT INTO settings (id, open_balance_cents, tracked_from) VALUES (1, 321, '2026-01-01')");
+        raw.execute('PRAGMA user_version = 7');
+      }));
+      addTearDown(old.close);
+      final r = LedgerRepository(old, clock: () => DateTime(2026, 3, 20));
+      expect((await r.loadLedger()).openBalanceCents, 321);
+      await r.setBudget('Casa', 5000);
+      expect((await r.loadLedger()).budgets, {'Casa': 5000});
+    });
+  });
+
+  group('editar recorrente', () {
+    Future<int> rule({TxType type = TxType.expense, String pay = payAccount}) async {
+      await repo.addRecurring(
+          date: '2026-03-05', type: type, amountCents: 150000,
+          desc: 'Aluguel', cat: 'Casa', pay: pay);
+      return (await repo.loadLedger()).recurrences.single.id;
+    }
+
+    test('muda valor, nome, categoria e dia; só vale para os próximos', () async {
+      final id = await rule();
+      await repo.updateRecurrence(id,
+          amountCents: 160000, desc: 'Aluguel novo', cat: 'Serviços', pay: payCash, day: 10);
+      var l = await repo.loadLedger();
+      final r = l.recurrences.single;
+      expect((r.amountCents, r.desc, r.cat, r.pay, r.day), (160000, 'Aluguel novo', 'Serviços', payCash, 10));
+      // o lançamento que já existia não muda
+      expect((l.tx.single.amountCents, l.tx.single.desc, l.tx.single.date), (150000, 'Aluguel', '2026-03-05'));
+      // o próximo mês sai com os dados novos
+      final later = LedgerRepository(db, clock: () => DateTime(2026, 4, 12));
+      expect(await later.applyRecurrences(), 1);
+      l = await later.loadLedger();
+      final apr = l.tx.firstWhere((t) => t.date.startsWith('2026-04'));
+      expect((apr.amountCents, apr.desc, apr.cat, apr.pay, apr.date), (160000, 'Aluguel novo', 'Serviços', payCash, '2026-04-10'));
+    });
+
+    test('pode passar para um cartão que existe, e recusa um que não existe', () async {
+      final id = await rule();
+      final card = await newCard();
+      await repo.updateRecurrence(id, amountCents: 100, desc: 'x', cat: 'Casa', pay: card, day: 5);
+      expect((await repo.loadLedger()).recurrences.single.pay, card);
+      await expectLater(
+          repo.updateRecurrence(id, amountCents: 100, desc: 'x', cat: 'Casa', pay: 'fantasma', day: 5),
+          throwsArgumentError);
+    });
+
+    test('entrada continua na conta, mesmo que peçam outro pagamento', () async {
+      final id = await rule(type: TxType.income);
+      await repo.updateRecurrence(id, amountCents: 100, desc: 'Salário', cat: 'Salário', pay: payCash, day: 5);
+      expect((await repo.loadLedger()).recurrences.single.pay, payAccount);
+    });
+
+    test('valida valor, dia, nome e categoria', () async {
+      final id = await rule();
+      Future<void> bad({int cents = 100, int day = 5, String desc = 'x', String cat = 'Casa'}) => expectLater(
+          repo.updateRecurrence(id, amountCents: cents, desc: desc, cat: cat, pay: payAccount, day: day),
+          throwsArgumentError);
+      await bad(cents: 0);
+      await bad(day: 0);
+      await bad(day: 32);
+      await bad(desc: '  ');
+      await bad(cat: '');
+      expect((await repo.loadLedger()).recurrences.single.amountCents, 150000); // nada mudou
+    });
+
+    test('regra que não existe mais dá erro', () async {
+      await expectLater(
+          repo.updateRecurrence(999, amountCents: 100, desc: 'x', cat: 'Casa', pay: payAccount, day: 5),
+          throwsArgumentError);
+    });
+  });
 }

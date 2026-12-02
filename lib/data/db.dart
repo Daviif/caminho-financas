@@ -79,12 +79,22 @@ class Recurrences extends Table {
   TextColumn get lastMonth => text()(); // YYYY-MM do último gerado
 }
 
-@DriftDatabase(tables: [Transactions, Cards, Settings, InvoicePayments, Recurrences])
+/// Orçamento mensal por categoria de gasto (schema v8).
+@DataClassName('BudgetRow')
+class Budgets extends Table {
+  TextColumn get category => text()();
+  IntColumn get limitCents => integer()();
+
+  @override
+  Set<Column> get primaryKey => {category};
+}
+
+@DriftDatabase(tables: [Transactions, Cards, Settings, InvoicePayments, Recurrences, Budgets])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -116,6 +126,9 @@ class AppDatabase extends _$AppDatabase {
           }
           if (from < 7) {
             await m.addColumn(cards, cards.limitCents);
+          }
+          if (from < 8) {
+            await m.createTable(budgets);
           }
         },
       );

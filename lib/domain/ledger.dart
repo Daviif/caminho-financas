@@ -100,6 +100,21 @@ class MonthSummary {
 }
 
 /// Regras de negócio puras. Valores em centavos.
+/// Quanto de uma categoria já foi gasto no mês, contra o orçamento dela.
+class BudgetStatus {
+  const BudgetStatus({required this.cat, required this.limitCents, required this.spentCents});
+  final String cat;
+  final int limitCents;
+  final int spentCents;
+
+  int get remaining => limitCents - spentCents;
+  bool get over => spentCents > limitCents;
+  double get fraction => limitCents == 0 ? 0 : spentCents / limitCents;
+
+  /// A partir de 80% já avisa.
+  bool get warn => fraction >= 0.8;
+}
+
 class Ledger {
   const Ledger({
     required this.tx,
@@ -110,6 +125,7 @@ class Ledger {
     this.trackedFrom,
     this.recurrences = const [],
     this.reminders = const ReminderConfig(),
+    this.budgets = const {},
   });
 
   final List<Tx> tx;
@@ -130,6 +146,9 @@ class Ledger {
 
   /// Lembretes de vencimento de fatura (ligado e quantos dias antes).
   final ReminderConfig reminders;
+
+  /// Orçamento mensal por categoria de gasto (categoria → centavos).
+  final Map<String, int> budgets;
 
   /// Data em que o lançamento pesa no seu bolso. Compra no cartão pesa no
   /// vencimento da fatura em que cai (ex.: compra de 25/07 → fatura que vence
@@ -417,6 +436,19 @@ class Ledger {
     final list = map.values.toList()
       ..sort((a, b) => b.cents.compareTo(a.cents));
     return MonthSummary(sum(out), sum(prev), list);
+  }
+
+  /// Situação de cada orçamento no mês [ym], do mais estourado ao mais folgado.
+  List<BudgetStatus> budgetStatuses(String ym) {
+    final spent = {for (final c in summary(ym).categories) c.cat: c.cents};
+    final out = [
+      for (final e in budgets.entries)
+        BudgetStatus(cat: e.key, limitCents: e.value, spentCents: spent[e.key] ?? 0),
+    ]..sort((a, b) {
+        final k = b.fraction.compareTo(a.fraction);
+        return k != 0 ? k : a.cat.compareTo(b.cat);
+      });
+    return out;
   }
 
   /// Gasto por dia (YYYY-MM-DD → centavos) para o mapa de calor.

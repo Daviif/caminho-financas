@@ -74,6 +74,27 @@ void main() {
     expect(await repo2.applyRecurrences(), 0);
   });
 
+  test('backup leva os orçamentos', () async {
+    await repo.setBudget('Alimentação', 80000);
+    await repo.setBudget('Lazer', 15000);
+    final json = await repo.exportBackup();
+    final db2 = AppDatabase(NativeDatabase.memory());
+    addTearDown(db2.close);
+    final repo2 = LedgerRepository(db2, clock: () => DateTime(2026, 3, 20));
+    final sum = await repo2.restoreBackup(json);
+    expect(sum.budgets, 2);
+    expect((await repo2.loadLedger()).budgets, {'Alimentação': 80000, 'Lazer': 15000});
+  });
+
+  test('orçamento inválido no backup é recusado', () async {
+    final bad = jsonEncode({
+      'app': 'caminho-financas', 'version': 4, 'openBalanceCents': 0,
+      'cards': <Object?>[], 'transactions': <Object?>[], 'payments': <Object?>[],
+      'budgets': [{'category': 'Casa', 'limitCents': 0}],
+    });
+    await expectLater(repo.restoreBackup(bad), throwsA(isA<FormatException>()));
+  });
+
   test('backup da versão 1 (sem recorrências) ainda restaura', () async {
     final v1 = jsonEncode({
       'app': 'caminho-financas', 'version': 1, 'openBalanceCents': 1000,

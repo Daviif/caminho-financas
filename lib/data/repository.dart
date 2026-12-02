@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:drift/drift.dart';
 
 import '../domain/ai_config.dart';
@@ -80,13 +81,14 @@ class LedgerRepository {
     final setQ = _db.select(_db.settings);
     final payQ = _db.select(_db.invoicePayments);
     final recQ = _db.select(_db.recurrences);
-    return _combine(txQ.watch(), cardQ.watch(), setQ.watch(), payQ.watch(), recQ.watch());
+    final budQ = _db.select(_db.budgets);
+    return _combine(txQ.watch(), cardQ.watch(), setQ.watch(), payQ.watch(), recQ.watch(), budQ.watch());
   }
 
   Stream<Ledger> _combine(Stream<List<TxRow>> a, Stream<List<CardRow>> b,
-      Stream<List<SettingsRow>> c, Stream<List<PaymentRow>> d, Stream<List<RecurrenceRow>> e) async* {
+      Stream<List<SettingsRow>> c, Stream<List<PaymentRow>> d, Stream<List<RecurrenceRow>> e, Stream<List<BudgetRow>> f) async* {
     // Reconsulta tudo a cada mudança: os volumes são pequenos.
-    await for (final _ in _merge([a, b, c, d, e])) {
+    await for (final _ in _merge([a, b, c, d, e, f])) {
       yield await loadLedger();
     }
   }
@@ -119,6 +121,7 @@ class LedgerRepository {
           ..orderBy([(t) => OrderingTerm.asc(t.paidDate), (t) => OrderingTerm.asc(t.id)]))
         .get();
     final recs = await (_db.select(_db.recurrences)..orderBy([(t) => OrderingTerm.asc(t.id)])).get();
+    final budgetRows = await _db.select(_db.budgets).get();
     final s = await (_db.select(_db.settings)..where((t) => t.id.equals(1))).getSingleOrNull();
     // Na primeira vez (instalação nova ou atualização), começa a acompanhar as
     // faturas a partir de hoje: as que já venceram antes não viram "atrasadas".
@@ -138,6 +141,7 @@ class LedgerRepository {
       trackedFrom: tracked,
       recurrences: recs.map(_rec).toList(),
       reminders: ReminderConfig(on: s?.remindersOn ?? false, daysBefore: s?.remindDays ?? 2),
+      budgets: {for (final b in budgetRows) b.category: b.limitCents},
     );
   }
 
@@ -255,6 +259,58 @@ class LedgerRepository {
       }
     });
     return made;
+  }
+
+  /// Muda uma regra recorrente. Vale só para os próximos lançamentos: o que já
+  /// foi criado não muda. O tipo (gasto ou entrada) não pode mudar.
+  Future<void> updateRecurrence(
+    int id, {
+    required int amountCents,
+    required String desc,
+    required String cat,
+    required String pay,
+    String? viaCard,
+    required int day,
+  }) async {
+    final row = await (_db.select(_db.recurrences)..where((t) => t.id.equals(id))).getSingleOrNull();
+    if (row == null) throw ArgumentError('Esse lançamento recorrente não existe mais.');
+    if (amountCents <= 0) throw ArgumentError('Digite um valor maior que zero.');
+    if (day < 1 || day > 31) throw ArgumentError('O dia deve ser de 1 a 31.');
+    if (desc.trim().isEmpty) throw ArgumentError('Dê um nome ao lançamento.');
+    if (cat.trim().isEmpty) throw ArgumentError('Escolha uma categoria.');
+    final income = row.type == TxType.income.code;
+    final newPay = income ? payAccount : pay;
+    if (!income && newPay != payAccount && newPay != payCash) {
+      final known = await (_db.select(_db.cards)..where((c) => c.id.equals(newPay))).get();
+      if (known.isEmpty) throw ArgumentError('Escolha um cartão que existe.');
+    }
+    String? via = !income && newPay == payAccount ? viaCard : null;
+    if (via != null) {
+      final known = await (_db.select(_db.cards)..where((c) => c.id.equals(via!))).get();
+      if (known.isEmpty) via = null;
+    }
+    await (_db.update(_db.recurrences)..where((t) => t.id.equals(id))).write(RecurrencesCompanion(
+      amountCents: Value(amountCents),
+      description: Value(desc.trim()),
+      category: Value(cat.trim()),
+      pay: Value(newPay),
+      viaCard: Value(via),
+      day: Value(day),
+    ));
+  }
+
+  /// Define o orçamento mensal de uma categoria de gasto; [cents] nulo (ou 0) remove.
+  Future<void> setBudget(String cat, int? cents) async {
+    if (!expenseCategories.any((c) => c.name == cat)) {
+      throw ArgumentError('Categoria de gasto desconhecida.');
+    }
+    if (cents == null || cents == 0) {
+      await (_db.delete(_db.budgets)..where((b) => b.category.equals(cat))).go();
+      return;
+    }
+    if (cents < 0) throw ArgumentError('O orçamento deve ser maior que zero.');
+    await _db.into(_db.budgets).insertOnConflictUpdate(
+        BudgetsCompanion(category: Value(cat), limitCents: Value(cents)));
   }
 
   /// Para de lançar sozinho. Os lançamentos que já foram criados ficam.
@@ -454,13 +510,15 @@ class LedgerRepository {
       await _db.delete(_db.cards).go();
       await _db.delete(_db.invoicePayments).go();
       await _db.delete(_db.recurrences).go();
+      await _db.delete(_db.budgets).go();
       // O saldo volta a zero, mas o servidor de IA configurado é mantido.
       await (_db.update(_db.settings)..where((t) => t.id.equals(1)))
           .write(const SettingsCompanion(openBalanceCents: Value(0), trackedFrom: Value(null)));
     });
   }
 
-  /// Apaga tudo e recria os dados de exemplo.
+  /// Apaga tudo e recria dados de exemplo. Só para testes: o app não oferece mais isso.
+  @visibleForTesting
   Future<void> resetToSeed() async {
     final seed = buildSeed(_clock());
     await _db.transaction(() async {
@@ -468,6 +526,7 @@ class LedgerRepository {
       await _db.delete(_db.cards).go();
       await _db.delete(_db.invoicePayments).go();
       await _db.delete(_db.recurrences).go();
+      await _db.delete(_db.budgets).go();
       await _db.batch((b) {
         b.insertAll(_db.transactions, [
           for (final t in seed.tx)
@@ -497,7 +556,8 @@ class LedgerRepository {
     });
   }
 
-  /// Popula com exemplo apenas se o banco estiver vazio (primeira execução).
+  /// Popula com exemplo se o banco estiver vazio. Só para testes.
+  @visibleForTesting
   Future<void> seedIfEmpty() async {
     final n = await (_db.selectOnly(_db.settings)..addColumns([_db.settings.id.count()]))
         .map((r) => r.read(_db.settings.id.count()))

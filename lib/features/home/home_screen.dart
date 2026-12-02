@@ -15,6 +15,7 @@ import '../../domain/models.dart';
 import '../ai/ai_server_sheet.dart';
 import '../cards/card_detail.dart';
 import '../cards/card_form.dart';
+import '../budget/budget_sheet.dart';
 import '../cards/pay_invoice_sheet.dart';
 import '../recurring/recurring_sheet.dart';
 import '../reminders/reminder_sheet.dart';
@@ -64,6 +65,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             onSelected: (v) {
               if (v == 'ai') {
                 showAiServerSheet(context);
+              } else if (v == 'budget') {
+                showBudgetSheet(context);
               } else if (v == 'remind') {
                 showReminderSheet(context);
               } else if (v == 'recurring') {
@@ -74,14 +77,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 _restoreBackup();
               } else if (v == 'csv') {
                 _exportCsv();
-              } else if (v == 'sample') {
-                _confirm(
-                  'Carregar dados de exemplo?',
-                  'Isso apaga o que você lançou e coloca lançamentos de mentira para você explorar o app.',
-                  'Carregar exemplo',
-                  () => ref.read(repositoryProvider).resetToSeed(),
-                  'Dados de exemplo carregados',
-                );
               } else if (v == 'clear') {
                 _confirm(
                   'Apagar todos os dados?',
@@ -100,6 +95,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           ? 'Servidor de IA (desligado)'
                           : 'Servidor de IA (ligado)',
                       style: body(14))),
+              PopupMenuItem(value: 'budget', child: Text('Orçamento por categoria', style: body(14))),
               PopupMenuItem(
                   value: 'remind',
                   child: Text(
@@ -111,7 +107,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               PopupMenuItem(value: 'backup', child: Text('Fazer backup', style: body(14))),
               PopupMenuItem(value: 'restore', child: Text('Restaurar backup', style: body(14))),
               PopupMenuItem(value: 'csv', child: Text('Exportar planilha (CSV)', style: body(14))),
-              PopupMenuItem(value: 'sample', child: Text('Carregar dados de exemplo', style: body(14))),
               PopupMenuItem(
                   value: 'clear',
                   child: Text('Apagar todos os dados', style: body(14, color: AppColors.out))),
@@ -140,6 +135,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ]),
         ),
         const SizedBox(height: 12),
+        ..._budgetAlert(l, ym),
         if (l.tx.isEmpty && l.cards.isEmpty && l.openBalanceCents == 0) ...[
           AppCard(
             title: 'Comece por aqui',
@@ -225,6 +221,39 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         TxList(txs: l.recent(5, now), cards: l.cards, empty: 'Nenhum lançamento ainda.'),
       ],
     );
+  }
+
+  /// Categorias que já usaram 80% ou mais do orçamento do mês.
+  List<Widget> _budgetAlert(Ledger l, String ym) {
+    final warn = l.budgetStatuses(ym).where((b) => b.warn).take(3).toList();
+    if (warn.isEmpty) return const [];
+    return [
+      InkWell(
+        key: const Key('budgetAlert'),
+        borderRadius: BorderRadius.circular(20),
+        onTap: () => context.go('/spending'),
+        child: AppCard(
+          title: 'Orçamento do mês',
+          child: Column(children: [
+            for (var i = 0; i < warn.length; i++)
+              Padding(
+                padding: EdgeInsets.only(top: i == 0 ? 0 : 12),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Expanded(child: Text(warn[i].cat, style: body(14, w: FontWeight.w500))),
+                    Text(budgetText(warn[i]),
+                        key: Key('alertText_${warn[i].cat}'),
+                        style: body(12, w: FontWeight.w700, color: budgetColor(warn[i]))),
+                  ]),
+                  const SizedBox(height: 6),
+                  BudgetBar(warn[i]),
+                ]),
+              ),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 12),
+    ];
   }
 
   Widget _sectionHeader(String t, Widget? trailing) =>

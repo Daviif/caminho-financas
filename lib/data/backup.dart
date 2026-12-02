@@ -11,8 +11,10 @@ class BackupSummary {
     required this.cards,
     required this.payments,
     this.recurrences = 0,
+    this.budgets = 0,
   });
   final int recurrences;
+  final int budgets;
   final int transactions;
   final int cards;
   final int payments;
@@ -25,13 +27,14 @@ class BackupCodec {
   final AppDatabase _db;
 
   static const appId = 'caminho-financas';
-  static const formatVersion = 3;
+  static const formatVersion = 4;
 
   Future<String> export(DateTime now) async {
     final tx = await _db.select(_db.transactions).get();
     final cards = await _db.select(_db.cards).get();
     final pays = await _db.select(_db.invoicePayments).get();
     final recs = await _db.select(_db.recurrences).get();
+    final budgetRows = await _db.select(_db.budgets).get();
     final st = await (_db.select(_db.settings)..where((t) => t.id.equals(1))).getSingleOrNull();
     final data = <String, Object?>{
       'app': appId,
@@ -59,6 +62,9 @@ class BackupCodec {
             'viaCard': t.viaCard,
             'recurrenceId': t.recurrenceId,
           }
+      ],
+      'budgets': [
+        for (final b in budgetRows) {'category': b.category, 'limitCents': b.limitCents}
       ],
       'recurrences': [
         for (final r in recs)
@@ -218,6 +224,16 @@ class BackupCodec {
       ));
     }
 
+    // Backups antigos não têm orçamentos.
+    final budgets = <BudgetsCompanion>[];
+    final budgetCats = <String>{};
+    for (final o in m['budgets'] == null ? const <Object?>[] : _list(m['budgets'], 'budgets')) {
+      final b = _map(o, 'orçamento');
+      final cat = _str(b, 'category', 'orçamento');
+      if (!budgetCats.add(cat)) _bad('orçamento repetido ($cat)');
+      budgets.add(BudgetsCompanion.insert(category: cat, limitCents: _int(b, 'limitCents', 'orçamento', min: 1)));
+    }
+
     final pays = <InvoicePaymentsCompanion>[];
     final payIds = <int>{};
     for (final o in _list(m['payments'], 'payments')) {
@@ -241,6 +257,7 @@ class BackupCodec {
       tx: txs,
       payments: pays,
       recurrences: recs,
+      budgets: budgets,
       openBalanceCents: m['openBalanceCents'] is int ? m['openBalanceCents']! as int : 0,
       trackedFrom: tracked,
     );
@@ -255,7 +272,8 @@ class BackupCodec {
       transactions: p.tx.length,
       cards: p.cards.length,
       payments: p.payments.length,
-      recurrences: p.recurrences.length);
+      recurrences: p.recurrences.length,
+      budgets: p.budgets.length);
 
   /// Troca todos os dados pelos do backup, de uma vez só: se algo falhar, nada muda.
   Future<BackupSummary> restore(String text) async {
@@ -265,11 +283,13 @@ class BackupCodec {
       await _db.delete(_db.cards).go();
       await _db.delete(_db.invoicePayments).go();
       await _db.delete(_db.recurrences).go();
+      await _db.delete(_db.budgets).go();
       await _db.batch((b) {
         b.insertAll(_db.cards, p.cards);
         b.insertAll(_db.transactions, p.tx);
         b.insertAll(_db.invoicePayments, p.payments);
         b.insertAll(_db.recurrences, p.recurrences);
+        b.insertAll(_db.budgets, p.budgets);
       });
       // Mantém o servidor de IA configurado neste aparelho.
       final has = await (_db.select(_db.settings)..where((t) => t.id.equals(1))).getSingleOrNull();
@@ -320,6 +340,7 @@ class _Parsed {
     required this.tx,
     required this.payments,
     required this.recurrences,
+    required this.budgets,
     required this.openBalanceCents,
     required this.trackedFrom,
   });
@@ -327,6 +348,7 @@ class _Parsed {
   final List<TransactionsCompanion> tx;
   final List<InvoicePaymentsCompanion> payments;
   final List<RecurrencesCompanion> recurrences;
+  final List<BudgetsCompanion> budgets;
   final int openBalanceCents;
   final String? trackedFrom;
 }

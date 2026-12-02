@@ -11,6 +11,7 @@ import '../../core/widgets/category_icon.dart';
 import '../../core/widgets/common.dart';
 import '../../domain/ledger.dart';
 import '../../domain/models.dart';
+import '../budget/budget_sheet.dart';
 
 class SpendingScreen extends ConsumerStatefulWidget {
   const SpendingScreen({super.key});
@@ -87,6 +88,7 @@ class _SpendingScreenState extends ConsumerState<SpendingScreen> {
           ]),
         ),
         const SizedBox(height: 28),
+        ..._budgets(l, ym, s),
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           Text('Por categoria', style: display(17)),
           Text('variação vs $prevName', style: body(12, color: AppColors.muted)),
@@ -102,6 +104,61 @@ class _SpendingScreenState extends ConsumerState<SpendingScreen> {
         ),
       ],
     );
+  }
+
+  /// Orçamentos do mês: quanto cada categoria já usou do que você definiu.
+  List<Widget> _budgets(Ledger l, String ym, MonthSummary s) {
+    final bs = l.budgetStatuses(ym);
+    if (bs.isEmpty) {
+      if (s.categories.isEmpty) return const [];
+      return [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: const Key('budgetStart'),
+            onPressed: () => showBudgetSheet(context),
+            icon: const Icon(Icons.flag_outlined, size: 16, color: AppColors.accent),
+            label: Text('Definir orçamento por categoria',
+                style: body(13, w: FontWeight.w700, color: AppColors.accent)),
+          ),
+        ),
+        const SizedBox(height: 12),
+      ];
+    }
+    return [
+      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Text('Orçamentos', style: display(17)),
+        TextButton(
+          key: const Key('budgetEdit'),
+          onPressed: () => showBudgetSheet(context),
+          child: Text('Editar', style: body(13, w: FontWeight.w700, color: AppColors.accent)),
+        ),
+      ]),
+      const SizedBox(height: 6),
+      AppCard(
+        child: Column(children: [
+          for (var i = 0; i < bs.length; i++)
+            Padding(
+              key: Key('budgetRow_${bs[i].cat}'),
+              padding: EdgeInsets.only(top: i == 0 ? 0 : 14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Text(bs[i].cat, style: body(14, w: FontWeight.w500))),
+                  Text('${brl(bs[i].spentCents)} de ${brl(bs[i].limitCents)}',
+                      style: body(12, color: AppColors.muted)),
+                ]),
+                const SizedBox(height: 6),
+                BudgetBar(bs[i]),
+                const SizedBox(height: 4),
+                Text(budgetText(bs[i]),
+                    key: Key('budgetText_${bs[i].cat}'),
+                    style: body(12, w: FontWeight.w500, color: budgetColor(bs[i]))),
+              ]),
+            ),
+        ]),
+      ),
+      const SizedBox(height: 28),
+    ];
   }
 
   Widget _deltaChip(MonthSummary s, String prevName) {

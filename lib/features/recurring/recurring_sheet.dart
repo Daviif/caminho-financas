@@ -7,6 +7,7 @@ import '../../core/providers.dart';
 import '../../core/theme.dart';
 import '../../domain/models.dart';
 import '../../domain/recurrence.dart';
+import 'recurrence_form.dart';
 
 /// Lista os lançamentos que se repetem todo mês e deixa parar cada um.
 /// Para criar um, use "Repetir todo mês" na tela de lançar.
@@ -68,6 +69,11 @@ class _RecurringSheet extends ConsumerWidget {
                           key: Key('recAmount_${r.id}'),
                           style: body(14, w: FontWeight.w700,
                               color: r.type == TxType.income ? AppColors.inn : AppColors.text)),
+                      TextButton(
+                        key: Key('recEdit_${r.id}'),
+                        onPressed: () => showRecurrenceForm(context, r),
+                        child: Text('Editar', style: body(13, w: FontWeight.w700, color: AppColors.accent)),
+                      ),
                       TextButton(
                         key: Key('recStop_${r.id}'),
                         onPressed: () => _stop(context, ref, r),
