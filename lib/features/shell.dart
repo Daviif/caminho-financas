@@ -57,7 +57,7 @@ class AppShell extends StatelessWidget {
               child: _Tab(
                   icon: Icons.donut_large,
                   label: 'Gastos',
-                  on: location == '/spending',
+                  on: location == '/spending' || location == '/year',
                   onTap: () => context.go('/spending'))),
         ]),
       ),

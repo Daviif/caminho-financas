@@ -100,6 +100,15 @@ class MonthSummary {
 }
 
 /// Regras de negócio puras. Valores em centavos.
+/// Entradas e saídas de um mês (pelo mês da competência, como em Gastos).
+class MonthTotals {
+  const MonthTotals(this.ym, this.expenseCents, this.incomeCents);
+  final String ym;
+  final int expenseCents;
+  final int incomeCents;
+  bool get isEmpty => expenseCents == 0 && incomeCents == 0;
+}
+
 /// Quanto de uma categoria já foi gasto no mês, contra o orçamento dela.
 class BudgetStatus {
   const BudgetStatus({required this.cat, required this.limitCents, required this.spentCents});
@@ -436,6 +445,31 @@ class Ledger {
     final list = map.values.toList()
       ..sort((a, b) => b.cents.compareTo(a.cents));
     return MonthSummary(sum(out), sum(prev), list);
+  }
+
+  /// Os 12 meses de [year] com entradas e saídas.
+  List<MonthTotals> yearMonths(int year) => [
+        for (var m = 1; m <= 12; m++)
+          () {
+            final ym = '$year-${m.toString().padLeft(2, '0')}';
+            final mt = monthTx(ym);
+            return MonthTotals(
+              ym,
+              sum(mt.where((t) => t.isExpense)),
+              sum(mt.where((t) => t.type == TxType.income)),
+            );
+          }(),
+      ];
+
+  /// Gasto do ano por categoria, da maior para a menor.
+  List<CategoryTotal> yearCategories(int year) {
+    final map = <String, CategoryTotal>{};
+    for (final t in tx.where((t) => t.isExpense && effectiveDate(t).startsWith('$year-'))) {
+      final c = map.putIfAbsent(t.cat, () => CategoryTotal(t.cat));
+      c.cents += t.amountCents;
+      c.count++;
+    }
+    return map.values.toList()..sort((a, b) => b.cents.compareTo(a.cents));
   }
 
   /// Situação de cada orçamento no mês [ym], do mais estourado ao mais folgado.

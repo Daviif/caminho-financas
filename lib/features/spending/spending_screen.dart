@@ -11,6 +11,8 @@ import '../../core/widgets/category_icon.dart';
 import '../../core/widgets/common.dart';
 import '../../domain/ledger.dart';
 import '../../domain/models.dart';
+import 'package:go_router/go_router.dart';
+
 import '../budget/budget_sheet.dart';
 
 class SpendingScreen extends ConsumerStatefulWidget {
@@ -56,7 +58,16 @@ class _SpendingScreenState extends ConsumerState<SpendingScreen> {
                 }),
           ),
         ]),
-        const SizedBox(height: 16),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            key: const Key('seeYear'),
+            onPressed: () => context.go('/year'),
+            icon: const Icon(Icons.bar_chart, size: 16, color: AppColors.accent),
+            label: Text('Ver o ano', style: body(13, w: FontWeight.w700, color: AppColors.accent)),
+          ),
+        ),
+        const SizedBox(height: 4),
         AppCard(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Total gasto no mês', style: body(13, color: AppColors.muted)),

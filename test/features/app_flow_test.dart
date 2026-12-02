@@ -1555,4 +1555,56 @@ void main() {
     await t.pumpAndSettle();
     expect((await t.runAsync(() => repo.loadLedger()))!.budgets, isEmpty);
   });
+
+  testWidgets('O ano: totais, média, meses e categorias; escolher um mês abre em Gastos', (t) async {
+    final y = DateTime.now().year;
+    await pumpApp(t, location: '/year', seed: false, before: () async {
+      await repo.addTx(date: '$y-01-10', type: TxType.expense, amountCents: 10000,
+          desc: 'a', cat: 'Casa', pay: payAccount);
+      await repo.addTx(date: '$y-01-12', type: TxType.income, amountCents: 50000,
+          desc: 'b', cat: 'Salário', pay: payAccount);
+      await repo.addTx(date: '$y-02-03', type: TxType.expense, amountCents: 30000,
+          desc: 'c', cat: 'Lazer', pay: payAccount);
+    });
+    expect(t.widget<Text>(find.byKey(const Key('yearOut'))).data, 'R\$ 400,00');
+    expect(t.widget<Text>(find.byKey(const Key('yearIn'))).data, 'R\$ 500,00');
+    expect(t.widget<Text>(find.byKey(const Key('yearNet'))).data, 'R\$ 100,00');
+    expect(find.textContaining('Mês que mais gastou: fevereiro'), findsOneWidget);
+    expect(t.widget<Text>(find.byKey(const Key('yearCat_Lazer'))).data, 'R\$ 300,00');
+    expect(find.byKey(const Key('yearSel')), findsNothing);
+
+    await tapVisible(t, find.byKey(const Key('yearMonth_1')));
+    expect(t.widget<Text>(find.byKey(const Key('yearSelText'))).data,
+        'Gastos R\$ 100,00 · Entradas R\$ 500,00');
+    await tapVisible(t, find.byKey(const Key('yearMonth_1'))); // de novo fecha
+    expect(find.byKey(const Key('yearSel')), findsNothing);
+
+    await tapVisible(t, find.byKey(const Key('yearMonth_2')));
+    await tapVisible(t, find.byKey(const Key('yearOpenMonth')));
+    await t.pumpAndSettle();
+    expect(t.widget<Text>(find.byKey(const Key('monthTotal'))).data, 'R\$ 300,00');
+  });
+
+  testWidgets('O ano: navegar entre anos e ano sem gastos', (t) async {
+    final y = DateTime.now().year;
+    await pumpApp(t, location: '/year', seed: false);
+    expect(t.widget<Text>(find.byKey(const Key('yearLabel'))).data, '$y');
+    expect(find.byKey(const Key('yearEmpty')), findsOneWidget);
+    await tapVisible(t, find.byKey(const Key('yearPrev')));
+    expect(t.widget<Text>(find.byKey(const Key('yearLabel'))).data, '${y - 1}');
+    await tapVisible(t, find.byKey(const Key('yearNext')));
+    await tapVisible(t, find.byKey(const Key('yearNext')));
+    expect(t.widget<Text>(find.byKey(const Key('yearLabel'))).data, '${y + 1}');
+    expect(t.widget<Text>(find.byKey(const Key('yearAvg'))).data, 'R\$ 0,00'); // ano futuro não tem média
+  });
+
+  testWidgets('Gastos tem o atalho "Ver o ano" e o ano volta para Gastos', (t) async {
+    await pumpApp(t, location: '/spending', seed: false);
+    await tapVisible(t, find.byKey(const Key('seeYear')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('yearLabel')), findsOneWidget);
+    await tapVisible(t, find.byKey(const Key('yearBack')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('monthTotal')), findsOneWidget);
+  });
 }
