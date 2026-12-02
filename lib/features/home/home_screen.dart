@@ -17,6 +17,7 @@ import '../cards/card_detail.dart';
 import '../cards/card_form.dart';
 import '../cards/pay_invoice_sheet.dart';
 import '../recurring/recurring_sheet.dart';
+import '../reminders/reminder_sheet.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -63,6 +64,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             onSelected: (v) {
               if (v == 'ai') {
                 showAiServerSheet(context);
+              } else if (v == 'remind') {
+                showReminderSheet(context);
               } else if (v == 'recurring') {
                 showRecurringSheet(context);
               } else if (v == 'backup') {
@@ -96,6 +99,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       ref.read(aiConfigProvider) == null
                           ? 'Servidor de IA (desligado)'
                           : 'Servidor de IA (ligado)',
+                      style: body(14))),
+              PopupMenuItem(
+                  value: 'remind',
+                  child: Text(
+                      ref.read(ledgerProvider).value?.reminders.on == true
+                          ? 'Lembretes de fatura (ligados)'
+                          : 'Lembretes de fatura (desligados)',
                       style: body(14))),
               PopupMenuItem(value: 'recurring', child: Text('Lançamentos recorrentes', style: body(14))),
               PopupMenuItem(value: 'backup', child: Text('Fazer backup', style: body(14))),

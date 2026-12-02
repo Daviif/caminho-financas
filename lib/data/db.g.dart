@@ -1126,6 +1126,33 @@ class $SettingsTable extends Settings
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _remindersOnMeta = const VerificationMeta(
+    'remindersOn',
+  );
+  @override
+  late final GeneratedColumn<bool> remindersOn = GeneratedColumn<bool>(
+    'reminders_on',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("reminders_on" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _remindDaysMeta = const VerificationMeta(
+    'remindDays',
+  );
+  @override
+  late final GeneratedColumn<int> remindDays = GeneratedColumn<int>(
+    'remind_days',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(2),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1133,6 +1160,8 @@ class $SettingsTable extends Settings
     phraseUrl,
     phraseToken,
     trackedFrom,
+    remindersOn,
+    remindDays,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1182,6 +1211,21 @@ class $SettingsTable extends Settings
         ),
       );
     }
+    if (data.containsKey('reminders_on')) {
+      context.handle(
+        _remindersOnMeta,
+        remindersOn.isAcceptableOrUnknown(
+          data['reminders_on']!,
+          _remindersOnMeta,
+        ),
+      );
+    }
+    if (data.containsKey('remind_days')) {
+      context.handle(
+        _remindDaysMeta,
+        remindDays.isAcceptableOrUnknown(data['remind_days']!, _remindDaysMeta),
+      );
+    }
     return context;
   }
 
@@ -1211,6 +1255,14 @@ class $SettingsTable extends Settings
         DriftSqlType.string,
         data['${effectivePrefix}tracked_from'],
       ),
+      remindersOn: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}reminders_on'],
+      )!,
+      remindDays: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}remind_days'],
+      )!,
     );
   }
 
@@ -1226,12 +1278,16 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
   final String? phraseUrl;
   final String? phraseToken;
   final String? trackedFrom;
+  final bool remindersOn;
+  final int remindDays;
   const SettingsRow({
     required this.id,
     required this.openBalanceCents,
     this.phraseUrl,
     this.phraseToken,
     this.trackedFrom,
+    required this.remindersOn,
+    required this.remindDays,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1247,6 +1303,8 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
     if (!nullToAbsent || trackedFrom != null) {
       map['tracked_from'] = Variable<String>(trackedFrom);
     }
+    map['reminders_on'] = Variable<bool>(remindersOn);
+    map['remind_days'] = Variable<int>(remindDays);
     return map;
   }
 
@@ -1263,6 +1321,8 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
       trackedFrom: trackedFrom == null && nullToAbsent
           ? const Value.absent()
           : Value(trackedFrom),
+      remindersOn: Value(remindersOn),
+      remindDays: Value(remindDays),
     );
   }
 
@@ -1277,6 +1337,8 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
       phraseUrl: serializer.fromJson<String?>(json['phraseUrl']),
       phraseToken: serializer.fromJson<String?>(json['phraseToken']),
       trackedFrom: serializer.fromJson<String?>(json['trackedFrom']),
+      remindersOn: serializer.fromJson<bool>(json['remindersOn']),
+      remindDays: serializer.fromJson<int>(json['remindDays']),
     );
   }
   @override
@@ -1288,6 +1350,8 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
       'phraseUrl': serializer.toJson<String?>(phraseUrl),
       'phraseToken': serializer.toJson<String?>(phraseToken),
       'trackedFrom': serializer.toJson<String?>(trackedFrom),
+      'remindersOn': serializer.toJson<bool>(remindersOn),
+      'remindDays': serializer.toJson<int>(remindDays),
     };
   }
 
@@ -1297,12 +1361,16 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
     Value<String?> phraseUrl = const Value.absent(),
     Value<String?> phraseToken = const Value.absent(),
     Value<String?> trackedFrom = const Value.absent(),
+    bool? remindersOn,
+    int? remindDays,
   }) => SettingsRow(
     id: id ?? this.id,
     openBalanceCents: openBalanceCents ?? this.openBalanceCents,
     phraseUrl: phraseUrl.present ? phraseUrl.value : this.phraseUrl,
     phraseToken: phraseToken.present ? phraseToken.value : this.phraseToken,
     trackedFrom: trackedFrom.present ? trackedFrom.value : this.trackedFrom,
+    remindersOn: remindersOn ?? this.remindersOn,
+    remindDays: remindDays ?? this.remindDays,
   );
   SettingsRow copyWithCompanion(SettingsCompanion data) {
     return SettingsRow(
@@ -1317,6 +1385,12 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
       trackedFrom: data.trackedFrom.present
           ? data.trackedFrom.value
           : this.trackedFrom,
+      remindersOn: data.remindersOn.present
+          ? data.remindersOn.value
+          : this.remindersOn,
+      remindDays: data.remindDays.present
+          ? data.remindDays.value
+          : this.remindDays,
     );
   }
 
@@ -1327,14 +1401,23 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
           ..write('openBalanceCents: $openBalanceCents, ')
           ..write('phraseUrl: $phraseUrl, ')
           ..write('phraseToken: $phraseToken, ')
-          ..write('trackedFrom: $trackedFrom')
+          ..write('trackedFrom: $trackedFrom, ')
+          ..write('remindersOn: $remindersOn, ')
+          ..write('remindDays: $remindDays')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, openBalanceCents, phraseUrl, phraseToken, trackedFrom);
+  int get hashCode => Object.hash(
+    id,
+    openBalanceCents,
+    phraseUrl,
+    phraseToken,
+    trackedFrom,
+    remindersOn,
+    remindDays,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1343,7 +1426,9 @@ class SettingsRow extends DataClass implements Insertable<SettingsRow> {
           other.openBalanceCents == this.openBalanceCents &&
           other.phraseUrl == this.phraseUrl &&
           other.phraseToken == this.phraseToken &&
-          other.trackedFrom == this.trackedFrom);
+          other.trackedFrom == this.trackedFrom &&
+          other.remindersOn == this.remindersOn &&
+          other.remindDays == this.remindDays);
 }
 
 class SettingsCompanion extends UpdateCompanion<SettingsRow> {
@@ -1352,12 +1437,16 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
   final Value<String?> phraseUrl;
   final Value<String?> phraseToken;
   final Value<String?> trackedFrom;
+  final Value<bool> remindersOn;
+  final Value<int> remindDays;
   const SettingsCompanion({
     this.id = const Value.absent(),
     this.openBalanceCents = const Value.absent(),
     this.phraseUrl = const Value.absent(),
     this.phraseToken = const Value.absent(),
     this.trackedFrom = const Value.absent(),
+    this.remindersOn = const Value.absent(),
+    this.remindDays = const Value.absent(),
   });
   SettingsCompanion.insert({
     this.id = const Value.absent(),
@@ -1365,6 +1454,8 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
     this.phraseUrl = const Value.absent(),
     this.phraseToken = const Value.absent(),
     this.trackedFrom = const Value.absent(),
+    this.remindersOn = const Value.absent(),
+    this.remindDays = const Value.absent(),
   });
   static Insertable<SettingsRow> custom({
     Expression<int>? id,
@@ -1372,6 +1463,8 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
     Expression<String>? phraseUrl,
     Expression<String>? phraseToken,
     Expression<String>? trackedFrom,
+    Expression<bool>? remindersOn,
+    Expression<int>? remindDays,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -1379,6 +1472,8 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
       if (phraseUrl != null) 'phrase_url': phraseUrl,
       if (phraseToken != null) 'phrase_token': phraseToken,
       if (trackedFrom != null) 'tracked_from': trackedFrom,
+      if (remindersOn != null) 'reminders_on': remindersOn,
+      if (remindDays != null) 'remind_days': remindDays,
     });
   }
 
@@ -1388,6 +1483,8 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
     Value<String?>? phraseUrl,
     Value<String?>? phraseToken,
     Value<String?>? trackedFrom,
+    Value<bool>? remindersOn,
+    Value<int>? remindDays,
   }) {
     return SettingsCompanion(
       id: id ?? this.id,
@@ -1395,6 +1492,8 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
       phraseUrl: phraseUrl ?? this.phraseUrl,
       phraseToken: phraseToken ?? this.phraseToken,
       trackedFrom: trackedFrom ?? this.trackedFrom,
+      remindersOn: remindersOn ?? this.remindersOn,
+      remindDays: remindDays ?? this.remindDays,
     );
   }
 
@@ -1416,6 +1515,12 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
     if (trackedFrom.present) {
       map['tracked_from'] = Variable<String>(trackedFrom.value);
     }
+    if (remindersOn.present) {
+      map['reminders_on'] = Variable<bool>(remindersOn.value);
+    }
+    if (remindDays.present) {
+      map['remind_days'] = Variable<int>(remindDays.value);
+    }
     return map;
   }
 
@@ -1426,7 +1531,9 @@ class SettingsCompanion extends UpdateCompanion<SettingsRow> {
           ..write('openBalanceCents: $openBalanceCents, ')
           ..write('phraseUrl: $phraseUrl, ')
           ..write('phraseToken: $phraseToken, ')
-          ..write('trackedFrom: $trackedFrom')
+          ..write('trackedFrom: $trackedFrom, ')
+          ..write('remindersOn: $remindersOn, ')
+          ..write('remindDays: $remindDays')
           ..write(')'))
         .toString();
   }
@@ -3007,6 +3114,8 @@ typedef $$SettingsTableCreateCompanionBuilder = SettingsCompanion Function({
   Value<String?> phraseUrl,
   Value<String?> phraseToken,
   Value<String?> trackedFrom,
+  Value<bool> remindersOn,
+  Value<int> remindDays,
 });
 typedef $$SettingsTableUpdateCompanionBuilder = SettingsCompanion Function({
   Value<int> id,
@@ -3014,6 +3123,8 @@ typedef $$SettingsTableUpdateCompanionBuilder = SettingsCompanion Function({
   Value<String?> phraseUrl,
   Value<String?> phraseToken,
   Value<String?> trackedFrom,
+  Value<bool> remindersOn,
+  Value<int> remindDays,
 });
 
 class $$SettingsTableFilterComposer
@@ -3047,6 +3158,16 @@ class $$SettingsTableFilterComposer
 
   ColumnFilters<String> get trackedFrom => $composableBuilder(
     column: $table.trackedFrom,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get remindersOn => $composableBuilder(
+    column: $table.remindersOn,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get remindDays => $composableBuilder(
+    column: $table.remindDays,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -3084,6 +3205,16 @@ class $$SettingsTableOrderingComposer
     column: $table.trackedFrom,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get remindersOn => $composableBuilder(
+    column: $table.remindersOn,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get remindDays => $composableBuilder(
+    column: $table.remindDays,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$SettingsTableAnnotationComposer
@@ -3113,6 +3244,16 @@ class $$SettingsTableAnnotationComposer
 
   GeneratedColumn<String> get trackedFrom => $composableBuilder(
     column: $table.trackedFrom,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get remindersOn => $composableBuilder(
+    column: $table.remindersOn,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get remindDays => $composableBuilder(
+    column: $table.remindDays,
     builder: (column) => column,
   );
 }
@@ -3153,12 +3294,16 @@ class $$SettingsTableTableManager
                 Value<String?> phraseUrl = const Value.absent(),
                 Value<String?> phraseToken = const Value.absent(),
                 Value<String?> trackedFrom = const Value.absent(),
+                Value<bool> remindersOn = const Value.absent(),
+                Value<int> remindDays = const Value.absent(),
               }) => SettingsCompanion(
                 id: id,
                 openBalanceCents: openBalanceCents,
                 phraseUrl: phraseUrl,
                 phraseToken: phraseToken,
                 trackedFrom: trackedFrom,
+                remindersOn: remindersOn,
+                remindDays: remindDays,
               ),
           createCompanionCallback:
               ({
@@ -3167,12 +3312,16 @@ class $$SettingsTableTableManager
                 Value<String?> phraseUrl = const Value.absent(),
                 Value<String?> phraseToken = const Value.absent(),
                 Value<String?> trackedFrom = const Value.absent(),
+                Value<bool> remindersOn = const Value.absent(),
+                Value<int> remindDays = const Value.absent(),
               }) => SettingsCompanion.insert(
                 id: id,
                 openBalanceCents: openBalanceCents,
                 phraseUrl: phraseUrl,
                 phraseToken: phraseToken,
                 trackedFrom: trackedFrom,
+                remindersOn: remindersOn,
+                remindDays: remindDays,
               ),
           withReferenceMapper: (p0) => p0
               .map(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'core/providers.dart';
+import 'core/reminder_service.dart';
 
 import 'core/theme.dart';
 import 'core/widget_sync.dart';
@@ -92,8 +93,10 @@ class _CaminhoAppState extends State<CaminhoApp> with WidgetsBindingObserver {
         theme: buildTheme(),
         routerConfig: _router,
         builder: (context, child) => WidgetSync(
-          child: DefaultTextStyle(
-              style: body(15), child: child ?? const SizedBox.shrink()),
+          child: ReminderSync(
+            child: DefaultTextStyle(
+                style: body(15), child: child ?? const SizedBox.shrink()),
+          ),
         ),
       );
 }

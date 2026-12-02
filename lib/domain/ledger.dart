@@ -1,6 +1,7 @@
 import '../core/dates.dart';
 import 'ai_config.dart';
 import 'models.dart';
+import 'reminders.dart';
 
 /// Intervalo (inclusive) de uma fatura e a data de vencimento, se conhecida.
 class InvoiceCycle {
@@ -108,6 +109,7 @@ class Ledger {
     this.payments = const [],
     this.trackedFrom,
     this.recurrences = const [],
+    this.reminders = const ReminderConfig(),
   });
 
   final List<Tx> tx;
@@ -125,6 +127,9 @@ class Ledger {
 
   /// Lançamentos que se repetem todo mês.
   final List<Recurrence> recurrences;
+
+  /// Lembretes de vencimento de fatura (ligado e quantos dias antes).
+  final ReminderConfig reminders;
 
   /// Data em que o lançamento pesa no seu bolso. Compra no cartão pesa no
   /// vencimento da fatura em que cai (ex.: compra de 25/07 → fatura que vence

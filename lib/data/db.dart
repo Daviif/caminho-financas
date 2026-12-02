@@ -43,6 +43,9 @@ class Settings extends Table {
   TextColumn get phraseToken => text().nullable()();
   // Faturas que vencem antes desta data não são acompanhadas (schema v4).
   TextColumn get trackedFrom => text().nullable()();
+  // Lembretes de vencimento de fatura (schema v6).
+  BoolColumn get remindersOn => boolean().withDefault(const Constant(false))();
+  IntColumn get remindDays => integer().withDefault(const Constant(2))();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -80,7 +83,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -105,6 +108,10 @@ class AppDatabase extends _$AppDatabase {
           if (from < 5) {
             await m.createTable(recurrences);
             await m.addColumn(transactions, transactions.recurrenceId);
+          }
+          if (from < 6) {
+            await m.addColumn(settings, settings.remindersOn);
+            await m.addColumn(settings, settings.remindDays);
           }
         },
       );

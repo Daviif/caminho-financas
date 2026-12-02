@@ -24,6 +24,10 @@ rastreamento.
 - **Formas de pagamento:** crédito (vai para a fatura), débito (sai do saldo na hora, com ou sem o
   cartão usado) e dinheiro (conta no mês, sem mexer no saldo da conta).
 - **Compras parceladas** no crédito, de 2x a 24x, uma parcela por fatura.
+- **Lembretes de fatura** (`⋯ › Lembretes de fatura`): o iPhone avisa às 9h, alguns dias antes do vencimento
+  (você escolhe de 1 a 7), no dia e se passar do dia sem pagar. Os avisos são agendados no próprio aparelho,
+  inclusive da fatura que ainda vai fechar, então tocam mesmo sem abrir o app. O texto não mostra valores,
+  porque aparece na tela bloqueada. Pagar a fatura cancela os avisos dela.
 - **Lançamentos recorrentes:** ao lançar, ligue **Repetir todo mês** (aluguel, assinatura, salário). O app
   lança o primeiro na hora e os próximos sozinhos, no mesmo dia (dia 31 cai no último dia dos meses curtos),
   ao abrir ou voltar ao app; se ficar dias sem abrir, completa os meses que passaram. Quem lança no cartão

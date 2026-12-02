@@ -1,6 +1,8 @@
 import 'package:caminho_financas/app.dart';
 import 'package:caminho_financas/core/backup_io.dart';
 import 'package:caminho_financas/core/providers.dart';
+import 'package:caminho_financas/core/reminder_service.dart';
+import 'package:caminho_financas/domain/reminders.dart';
 import 'package:caminho_financas/core/widgets/common.dart';
 import 'package:caminho_financas/data/db.dart';
 import 'package:caminho_financas/data/repository.dart';
@@ -29,6 +31,21 @@ class FakeIo implements BackupIo {
   Future<String?> pickJson() async => toPick;
 }
 
+class FakeScheduler implements ReminderScheduler {
+  FakeScheduler({this.allow = true});
+  bool allow;
+  int asked = 0;
+  final plans = <List<Reminder>>[];
+  @override
+  Future<bool> requestPermission() async {
+    asked++;
+    return allow;
+  }
+
+  @override
+  Future<void> replaceAll(List<Reminder> reminders) async => plans.add(reminders);
+}
+
 void main() {
   setUpAll(loadTestFonts);
 
@@ -51,7 +68,7 @@ void main() {
 
   Future<void> pumpApp(WidgetTester t,
       {String location = '/', Future<void> Function()? before, bool seed = true,
-      http.Client? client, BackupIo? io}) async {
+      http.Client? client, BackupIo? io, ReminderScheduler? scheduler}) async {
     await t.binding.setSurfaceSize(const Size(400, 1600));
     await t.runAsync(() async {
       if (seed) await repo.seedIfEmpty();
@@ -62,6 +79,7 @@ void main() {
         databaseProvider.overrideWithValue(db),
         if (client != null) httpClientProvider.overrideWithValue(client),
         if (io != null) backupIoProvider.overrideWithValue(io),
+        reminderSchedulerProvider.overrideWithValue(scheduler ?? FakeScheduler()),
       ],
       child: CaminhoApp(initialLocation: location),
     ));
@@ -1243,5 +1261,50 @@ void main() {
     final l = (await t.runAsync(() => repo.loadLedger()))!;
     expect(l.tx.length, greaterThanOrEqualTo(3)); // o de origem + os dois meses seguintes
     expect(l.tx.every((x) => x.recurrenceId == l.recurrences.single.id), isTrue);
+  });
+
+  testWidgets('Lembretes: pede permissão, liga e agenda os avisos da fatura', (t) async {
+    final sch = FakeScheduler();
+    await pumpApp(t, seed: false, scheduler: sch, before: () async {
+      final id = await repo.addCard(name: 'Nubank', closingDay: 10, dueDay: 17);
+      await repo.addPurchase(
+          date: todayStr(), type: TxType.expense, amountCents: 5000,
+          desc: 'x', cat: 'Outros', pay: id);
+    });
+    expect(sch.plans, isEmpty); // desligado: não mexe no sistema
+    await openAiSheet(t, 'Lembretes de fatura (desligados)');
+    await t.tap(find.byKey(const Key('remindSwitch')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pumpAndSettle();
+    expect(sch.asked, 1);
+    expect((await t.runAsync(() => repo.loadLedger()))!.reminders.on, isTrue);
+    expect(sch.plans, isNotEmpty);
+    expect(sch.plans.last, isNotEmpty);
+    expect(find.byKey(const Key('remindDays_5')), findsOneWidget);
+
+    // mudar os dias reagenda
+    final before = sch.plans.length;
+    await t.tap(find.byKey(const Key('remindDays_5')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pumpAndSettle();
+    expect((await t.runAsync(() => repo.loadLedger()))!.reminders.daysBefore, 5);
+    expect(sch.plans.length, greaterThan(before));
+
+    // desligar limpa os avisos
+    await t.tap(find.byKey(const Key('remindSwitch')));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pumpAndSettle();
+    expect(sch.plans.last, isEmpty);
+  });
+
+  testWidgets('Lembretes: sem permissão do iPhone fica desligado e explica', (t) async {
+    final sch = FakeScheduler(allow: false);
+    await pumpApp(t, seed: false, scheduler: sch);
+    await openAiSheet(t, 'Lembretes de fatura (desligados)');
+    await t.tap(find.byKey(const Key('remindSwitch')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('remindMsg')), findsOneWidget);
+    expect((await t.runAsync(() => repo.loadLedger()))!.reminders.on, isFalse);
+    expect(sch.plans, isEmpty);
   });
 }

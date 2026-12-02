@@ -7,6 +7,7 @@ import '../domain/installments.dart';
 import '../domain/ledger.dart';
 import '../domain/models.dart';
 import '../domain/recurrence.dart';
+import '../domain/reminders.dart';
 import '../core/dates.dart';
 import '../domain/seed.dart';
 import 'backup.dart';
@@ -135,6 +136,7 @@ class LedgerRepository {
       payments: pays.map(_pay).toList(),
       trackedFrom: tracked,
       recurrences: recs.map(_rec).toList(),
+      reminders: ReminderConfig(on: s?.remindersOn ?? false, daysBefore: s?.remindDays ?? 2),
     );
   }
 
@@ -402,6 +404,13 @@ class LedgerRepository {
   }
 
   /// Define o saldo inicial (centavos). A linha de configuração é criada se não existir.
+  /// Liga/desliga os lembretes de fatura e define quantos dias antes avisar.
+  Future<void> setReminders({required bool on, required int daysBefore}) async {
+    if (daysBefore < 0 || daysBefore > 7) throw ArgumentError.value(daysBefore, 'daysBefore', 'de 0 a 7');
+    await _db.into(_db.settings).insertOnConflictUpdate(SettingsCompanion(
+        id: const Value(1), remindersOn: Value(on), remindDays: Value(daysBefore)));
+  }
+
   Future<void> setOpenBalance(int cents) async {
     await _db.into(_db.settings).insertOnConflictUpdate(
         SettingsCompanion.insert(id: const Value(1), openBalanceCents: Value(cents)));
