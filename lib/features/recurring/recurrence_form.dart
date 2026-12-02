@@ -112,7 +112,10 @@ class _RecurrenceFormState extends ConsumerState<_RecurrenceForm> {
     final r = widget.rule;
     final income = r.type == TxType.income;
     final cards = ref.watch(ledgerProvider).value?.cards ?? const <CardAccount>[];
-    final cats = (income ? incomeCategories : expenseCategories).map((c) => c.name).toList();
+    final led = ref.watch(ledgerProvider).value;
+    final cats = (income ? (led?.incomeCats ?? incomeCategories) : (led?.expenseCats ?? expenseCategories))
+        .map((c) => c.name)
+        .toList();
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 20, 20, 24 + MediaQuery.of(context).viewInsets.bottom),
       child: SingleChildScrollView(

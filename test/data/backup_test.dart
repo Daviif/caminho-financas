@@ -196,4 +196,22 @@ void main() {
     final dates = lines.skip(1).map((l) => l.split(';').first).toList();
     expect(dates, [...dates]..sort());
   });
+
+  test('backup leva as categorias próprias e rejeita tipo inválido', () async {
+    await repo.addCategory('Pets', TxType.expense);
+    await repo.addCategory('Freelas', TxType.income);
+    final json = await repo.exportBackup();
+    final db2 = AppDatabase(NativeDatabase.memory());
+    addTearDown(db2.close);
+    final repo2 = LedgerRepository(db2, clock: () => DateTime(2026, 3, 20));
+    final sum = await repo2.restoreBackup(json);
+    expect(sum.categories, 2);
+    final l = await repo2.loadLedger();
+    expect(l.customCategories.map((c) => '${c.name}:${c.type.code}').toList(), ['Freelas:in', 'Pets:out']);
+    final m = jsonDecode(json) as Map<String, dynamic>;
+    m['customCategories'] = [{'name': 'X', 'type': 'zz'}];
+    expect(() => repo2.summarizeBackup(jsonEncode(m)), throwsA(anything));
+    m.remove('customCategories'); // backup antigo
+    expect(repo2.summarizeBackup(jsonEncode(m)).categories, 0);
+  });
 }

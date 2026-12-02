@@ -279,9 +279,10 @@ class _AddScreenState extends ConsumerState<AddScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cards = ref.watch(ledgerProvider).value?.cards ?? const <CardAccount>[];
+    final led = ref.watch(ledgerProvider).value;
+    final cards = led?.cards ?? const <CardAccount>[];
     final out = _type == TxType.expense;
-    final cats = out ? expenseCategories : incomeCategories;
+    final cats = out ? (led?.expenseCats ?? expenseCategories) : (led?.incomeCats ?? incomeCategories);
 
     return Stack(children: [
       ListView(

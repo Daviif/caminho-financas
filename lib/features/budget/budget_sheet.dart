@@ -23,7 +23,8 @@ class _BudgetSheet extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final budgets = ref.watch(ledgerProvider).value?.budgets ?? const <String, int>{};
+    final led = ref.watch(ledgerProvider).value;
+    final budgets = led?.budgets ?? const <String, int>{};
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * .85),
@@ -37,7 +38,7 @@ class _BudgetSheet extends ConsumerWidget {
                 'e avisa ao chegar perto do limite.',
                 style: body(12, color: AppColors.muted)),
             const SizedBox(height: 8),
-            for (final c in expenseCategories)
+            for (final c in led?.expenseCats ?? expenseCategories)
               InkWell(
                 key: Key('budget_${c.name}'),
                 onTap: () => _edit(context, ref, c.name, budgets[c.name]),

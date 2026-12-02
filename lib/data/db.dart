@@ -89,12 +89,22 @@ class Budgets extends Table {
   Set<Column> get primaryKey => {category};
 }
 
-@DriftDatabase(tables: [Transactions, Cards, Settings, InvoicePayments, Recurrences, Budgets])
+/// Categorias criadas pelo usuário (schema v9). [type] é 'out' ou 'in'.
+@DataClassName('CustomCategoryRow')
+class CustomCategories extends Table {
+  TextColumn get name => text()();
+  TextColumn get type => text()();
+
+  @override
+  Set<Column> get primaryKey => {name};
+}
+
+@DriftDatabase(tables: [Transactions, Cards, Settings, InvoicePayments, Recurrences, Budgets, CustomCategories])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -129,6 +139,9 @@ class AppDatabase extends _$AppDatabase {
           }
           if (from < 8) {
             await m.createTable(budgets);
+          }
+          if (from < 9) {
+            await m.createTable(customCategories);
           }
         },
       );

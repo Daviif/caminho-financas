@@ -12,9 +12,11 @@ class BackupSummary {
     required this.payments,
     this.recurrences = 0,
     this.budgets = 0,
+    this.categories = 0,
   });
   final int recurrences;
   final int budgets;
+  final int categories;
   final int transactions;
   final int cards;
   final int payments;
@@ -27,7 +29,7 @@ class BackupCodec {
   final AppDatabase _db;
 
   static const appId = 'caminho-financas';
-  static const formatVersion = 4;
+  static const formatVersion = 5;
 
   Future<String> export(DateTime now) async {
     final tx = await _db.select(_db.transactions).get();
@@ -35,6 +37,7 @@ class BackupCodec {
     final pays = await _db.select(_db.invoicePayments).get();
     final recs = await _db.select(_db.recurrences).get();
     final budgetRows = await _db.select(_db.budgets).get();
+    final catRows = await _db.select(_db.customCategories).get();
     final st = await (_db.select(_db.settings)..where((t) => t.id.equals(1))).getSingleOrNull();
     final data = <String, Object?>{
       'app': appId,
@@ -62,6 +65,9 @@ class BackupCodec {
             'viaCard': t.viaCard,
             'recurrenceId': t.recurrenceId,
           }
+      ],
+      'customCategories': [
+        for (final c in catRows) {'name': c.name, 'type': c.type}
       ],
       'budgets': [
         for (final b in budgetRows) {'category': b.category, 'limitCents': b.limitCents}
@@ -234,6 +240,18 @@ class BackupCodec {
       budgets.add(BudgetsCompanion.insert(category: cat, limitCents: _int(b, 'limitCents', 'orçamento', min: 1)));
     }
 
+    final customCats = <CustomCategoriesCompanion>[];
+    final customNames = <String>{};
+    for (final o in m['customCategories'] == null ? const <Object?>[] : _list(m['customCategories'], 'customCategories')) {
+      final c = _map(o, 'categoria');
+      final name = _str(c, 'name', 'categoria');
+      final type = _str(c, 'type', 'categoria');
+      if (type != 'in' && type != 'out') _bad('categoria com tipo inválido ($name)');
+      if (name.trim().isEmpty || name.length > 24) _bad('categoria com nome inválido');
+      if (!customNames.add(name)) _bad('categoria repetida ($name)');
+      customCats.add(CustomCategoriesCompanion.insert(name: name, type: type));
+    }
+
     final pays = <InvoicePaymentsCompanion>[];
     final payIds = <int>{};
     for (final o in _list(m['payments'], 'payments')) {
@@ -258,6 +276,7 @@ class BackupCodec {
       payments: pays,
       recurrences: recs,
       budgets: budgets,
+      customCategories: customCats,
       openBalanceCents: m['openBalanceCents'] is int ? m['openBalanceCents']! as int : 0,
       trackedFrom: tracked,
     );
@@ -273,7 +292,8 @@ class BackupCodec {
       cards: p.cards.length,
       payments: p.payments.length,
       recurrences: p.recurrences.length,
-      budgets: p.budgets.length);
+      budgets: p.budgets.length,
+      categories: p.customCategories.length);
 
   /// Troca todos os dados pelos do backup, de uma vez só: se algo falhar, nada muda.
   Future<BackupSummary> restore(String text) async {
@@ -284,12 +304,14 @@ class BackupCodec {
       await _db.delete(_db.invoicePayments).go();
       await _db.delete(_db.recurrences).go();
       await _db.delete(_db.budgets).go();
+      await _db.delete(_db.customCategories).go();
       await _db.batch((b) {
         b.insertAll(_db.cards, p.cards);
         b.insertAll(_db.transactions, p.tx);
         b.insertAll(_db.invoicePayments, p.payments);
         b.insertAll(_db.recurrences, p.recurrences);
         b.insertAll(_db.budgets, p.budgets);
+        b.insertAll(_db.customCategories, p.customCategories);
       });
       // Mantém o servidor de IA configurado neste aparelho.
       final has = await (_db.select(_db.settings)..where((t) => t.id.equals(1))).getSingleOrNull();
@@ -341,6 +363,7 @@ class _Parsed {
     required this.payments,
     required this.recurrences,
     required this.budgets,
+    required this.customCategories,
     required this.openBalanceCents,
     required this.trackedFrom,
   });
@@ -349,6 +372,7 @@ class _Parsed {
   final List<InvoicePaymentsCompanion> payments;
   final List<RecurrencesCompanion> recurrences;
   final List<BudgetsCompanion> budgets;
+  final List<CustomCategoriesCompanion> customCategories;
   final int openBalanceCents;
   final String? trackedFrom;
 }

@@ -1607,4 +1607,33 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byKey(const Key('monthTotal')), findsOneWidget);
   });
+
+  testWidgets('Minhas categorias: criar, usar ao lançar e apagar', (t) async {
+    await pumpApp(t, seed: false);
+    await tapVisible(t, find.byKey(const Key('moreMenu')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Minhas categorias'));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('catEmpty')), findsOneWidget);
+
+    await t.enterText(find.byKey(const Key('catName')), 'Salário');
+    await tapVisible(t, find.byKey(const Key('catAdd')));
+    expect(find.byKey(const Key('catError')), findsOneWidget); // já existe
+
+    await t.enterText(find.byKey(const Key('catName')), 'Pets');
+    await tapVisible(t, find.byKey(const Key('catAdd')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('cat_Pets')), findsOneWidget);
+    expect(find.byKey(const Key('catEmpty')), findsNothing);
+
+    await tapVisible(t, find.byKey(const Key('catDel_Pets')));
+    await tapVisible(t, find.byKey(const Key('catDeleteConfirm')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('cat_Pets')), findsNothing);
+  });
+
+  testWidgets('categoria própria aparece nas categorias do lançamento', (t) async {
+    await pumpApp(t, location: '/add', seed: false, before: () => repo.addCategory('Pets', TxType.expense));
+    expect(find.text('Pets'), findsOneWidget);
+  });
 }

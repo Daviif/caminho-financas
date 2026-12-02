@@ -124,11 +124,28 @@ const incomeCategories = [
   Category('Rendimentos', 0xFFC6D36A),
 ];
 
+const _customPalette = [
+  0xFFE8A0BF, 0xFF8FD3C1, 0xFFA6B1F5, 0xFFF0C987,
+  0xFF9AD0F5, 0xFFD7A3F0, 0xFFF29E7A, 0xFFB8D98A,
+];
+
+/// Categoria criada pelo usuário.
+class CustomCategory {
+  const CustomCategory(this.name, this.type);
+  final String name;
+  final TxType type;
+}
+
 int categoryColor(String name) {
   for (final c in [...expenseCategories, ...incomeCategories]) {
     if (c.name == name) return c.color;
   }
-  return 0xFF6B7588;
+  // Categoria própria: cor estável derivada do nome.
+  var h = 0;
+  for (final u in name.codeUnits) {
+    h = (h * 31 + u) & 0x7fffffff;
+  }
+  return _customPalette[h % _customPalette.length];
 }
 
 /// Uma compra como o usuário a enxerga: um lançamento simples ou todas as

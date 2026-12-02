@@ -905,4 +905,51 @@ void main() {
           throwsArgumentError);
     });
   });
+
+  group('categorias próprias', () {
+    test('cria, ordena com Outros por último e rejeita repetidas/vazias', () async {
+      await repo.addCategory('  Pets  ', TxType.expense);
+      await repo.addCategory('Freelas', TxType.income);
+      final l = await repo.loadLedger();
+      expect(l.customCategories.map((c) => c.name).toList(), ['Freelas', 'Pets']);
+      expect(l.expenseCats.map((c) => c.name), contains('Pets'));
+      expect(l.expenseCats.last.name, 'Outros');
+      expect(l.incomeCats.last.name, 'Freelas');
+      for (final bad in ['', '   ', 'pets', 'ALIMENTAÇÃO', 'salário', 'x' * 25]) {
+        expect(() => repo.addCategory(bad, TxType.expense), throwsArgumentError, reason: bad);
+      }
+    });
+
+    test('permite orçamento e a cor é estável', () async {
+      await repo.addCategory('Pets', TxType.expense);
+      await repo.setBudget('Pets', 10000);
+      expect((await repo.loadLedger()).budgets, {'Pets': 10000});
+      expect(categoryColor('Pets'), categoryColor('Pets'));
+      expect(() => repo.setBudget('Inexistente', 1), throwsArgumentError);
+    });
+
+    test('apagar move lançamentos e recorrências e remove o orçamento', () async {
+      await repo.addCategory('Pets', TxType.expense);
+      await repo.addCategory('Freelas', TxType.income);
+      await repo.setBudget('Pets', 10000);
+      await repo.addTx(date: '2026-03-02', type: TxType.expense, amountCents: 500, desc: 'Ração', cat: 'Pets', pay: payAccount);
+      await repo.addTx(date: '2026-03-03', type: TxType.income, amountCents: 900, desc: 'Site', cat: 'Freelas', pay: payAccount);
+      await repo.addRecurring(date: '2026-03-04', type: TxType.expense, amountCents: 100, desc: 'Plano', cat: 'Pets', pay: payAccount);
+      await repo.deleteCategory('Pets');
+      await repo.deleteCategory('Freelas');
+      final l = await repo.loadLedger();
+      expect(l.customCategories, isEmpty);
+      expect(l.budgets, isEmpty);
+      expect(l.tx.firstWhere((t) => t.desc == 'Ração').cat, 'Outros');
+      expect(l.tx.firstWhere((t) => t.desc == 'Site').cat, 'Extra');
+      expect(l.recurrences.single.cat, 'Outros');
+      expect(() => repo.deleteCategory('Pets'), throwsArgumentError);
+    });
+
+    test('clearAll apaga as categorias próprias', () async {
+      await repo.addCategory('Pets', TxType.expense);
+      await repo.clearAll();
+      expect((await repo.loadLedger()).customCategories, isEmpty);
+    });
+  });
 }

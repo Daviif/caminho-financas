@@ -60,7 +60,11 @@ class _AllTxScreenState extends ConsumerState<AllTxScreen> {
       );
 
   Future<void> _pickCategory() async {
-    final names = [...expenseCategories, ...incomeCategories].map((c) => c.name).toSet().toList();
+    final led = ref.read(ledgerProvider).value;
+    final names = [...(led?.expenseCats ?? expenseCategories), ...(led?.incomeCats ?? incomeCategories)]
+        .map((c) => c.name)
+        .toSet()
+        .toList();
     final v = await _pickFrom('Categoria', [for (final n in names) (n, n)], _f.category);
     if (v == null) return;
     _set(v == '' ? _f.copyWith(clearCategory: true) : _f.copyWith(category: v));

@@ -135,6 +135,7 @@ class Ledger {
     this.recurrences = const [],
     this.reminders = const ReminderConfig(),
     this.budgets = const {},
+    this.customCategories = const [],
   });
 
   final List<Tx> tx;
@@ -158,6 +159,24 @@ class Ledger {
 
   /// Orçamento mensal por categoria de gasto (categoria → centavos).
   final Map<String, int> budgets;
+
+  /// Categorias criadas pelo usuário.
+  final List<CustomCategory> customCategories;
+
+  /// Categorias de gasto: as do app mais as suas.
+  List<Category> get expenseCats => [
+        ...expenseCategories.sublist(0, expenseCategories.length - 1),
+        for (final c in customCategories)
+          if (c.type == TxType.expense) Category(c.name, categoryColor(c.name)),
+        expenseCategories.last, // "Outros" fica sempre por último
+      ];
+
+  /// Categorias de entrada: as do app mais as suas.
+  List<Category> get incomeCats => [
+        ...incomeCategories,
+        for (final c in customCategories)
+          if (c.type == TxType.income) Category(c.name, categoryColor(c.name)),
+      ];
 
   /// Data em que o lançamento pesa no seu bolso. Compra no cartão pesa no
   /// vencimento da fatura em que cai (ex.: compra de 25/07 → fatura que vence

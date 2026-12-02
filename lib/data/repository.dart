@@ -82,13 +82,14 @@ class LedgerRepository {
     final payQ = _db.select(_db.invoicePayments);
     final recQ = _db.select(_db.recurrences);
     final budQ = _db.select(_db.budgets);
-    return _combine(txQ.watch(), cardQ.watch(), setQ.watch(), payQ.watch(), recQ.watch(), budQ.watch());
+    final catQ = _db.select(_db.customCategories);
+    return _combine(txQ.watch(), cardQ.watch(), setQ.watch(), payQ.watch(), recQ.watch(), budQ.watch(), catQ.watch());
   }
 
   Stream<Ledger> _combine(Stream<List<TxRow>> a, Stream<List<CardRow>> b,
-      Stream<List<SettingsRow>> c, Stream<List<PaymentRow>> d, Stream<List<RecurrenceRow>> e, Stream<List<BudgetRow>> f) async* {
+      Stream<List<SettingsRow>> c, Stream<List<PaymentRow>> d, Stream<List<RecurrenceRow>> e, Stream<List<BudgetRow>> f, Stream<List<CustomCategoryRow>> g) async* {
     // Reconsulta tudo a cada mudança: os volumes são pequenos.
-    await for (final _ in _merge([a, b, c, d, e, f])) {
+    await for (final _ in _merge([a, b, c, d, e, f, g])) {
       yield await loadLedger();
     }
   }
@@ -122,6 +123,7 @@ class LedgerRepository {
         .get();
     final recs = await (_db.select(_db.recurrences)..orderBy([(t) => OrderingTerm.asc(t.id)])).get();
     final budgetRows = await _db.select(_db.budgets).get();
+    final customRows = await (_db.select(_db.customCategories)..orderBy([(t) => OrderingTerm.asc(t.name)])).get();
     final s = await (_db.select(_db.settings)..where((t) => t.id.equals(1))).getSingleOrNull();
     // Na primeira vez (instalação nova ou atualização), começa a acompanhar as
     // faturas a partir de hoje: as que já venceram antes não viram "atrasadas".
@@ -142,6 +144,7 @@ class LedgerRepository {
       recurrences: recs.map(_rec).toList(),
       reminders: ReminderConfig(on: s?.remindersOn ?? false, daysBefore: s?.remindDays ?? 2),
       budgets: {for (final b in budgetRows) b.category: b.limitCents},
+      customCategories: [for (final c in customRows) CustomCategory(c.name, TxType.fromCode(c.type))],
     );
   }
 
@@ -301,7 +304,10 @@ class LedgerRepository {
 
   /// Define o orçamento mensal de uma categoria de gasto; [cents] nulo (ou 0) remove.
   Future<void> setBudget(String cat, int? cents) async {
-    if (!expenseCategories.any((c) => c.name == cat)) {
+    final custom = await (_db.select(_db.customCategories)
+          ..where((c) => c.name.equals(cat) & c.type.equals('out')))
+        .getSingleOrNull();
+    if (custom == null && !expenseCategories.any((c) => c.name == cat)) {
       throw ArgumentError('Categoria de gasto desconhecida.');
     }
     if (cents == null || cents == 0) {
@@ -311,6 +317,38 @@ class LedgerRepository {
     if (cents < 0) throw ArgumentError('O orçamento deve ser maior que zero.');
     await _db.into(_db.budgets).insertOnConflictUpdate(
         BudgetsCompanion(category: Value(cat), limitCents: Value(cents)));
+  }
+
+  static const maxCategoryName = 24;
+
+  /// Cria uma categoria própria. Nomes não podem repetir (nem os do app).
+  Future<void> addCategory(String name, TxType type) async {
+    final n = name.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (n.isEmpty) throw ArgumentError('Dê um nome para a categoria.');
+    if (n.length > maxCategoryName) {
+      throw ArgumentError('O nome pode ter até $maxCategoryName letras.');
+    }
+    final lower = n.toLowerCase();
+    final builtin = [...expenseCategories, ...incomeCategories].any((c) => c.name.toLowerCase() == lower);
+    final mine = (await _db.select(_db.customCategories).get()).any((c) => c.name.toLowerCase() == lower);
+    if (builtin || mine) throw ArgumentError('Já existe uma categoria com esse nome.');
+    await _db.into(_db.customCategories)
+        .insert(CustomCategoriesCompanion.insert(name: n, type: type.code));
+  }
+
+  /// Apaga uma categoria própria; o que usava ela passa para "Outros" (gasto) ou "Extra" (entrada).
+  Future<void> deleteCategory(String name) async {
+    final row = await (_db.select(_db.customCategories)..where((c) => c.name.equals(name))).getSingleOrNull();
+    if (row == null) throw ArgumentError('Categoria não encontrada.');
+    final fallback = row.type == 'in' ? 'Extra' : 'Outros';
+    await _db.transaction(() async {
+      await (_db.update(_db.transactions)..where((t) => t.category.equals(name)))
+          .write(TransactionsCompanion(category: Value(fallback)));
+      await (_db.update(_db.recurrences)..where((t) => t.category.equals(name)))
+          .write(RecurrencesCompanion(category: Value(fallback)));
+      await (_db.delete(_db.budgets)..where((b) => b.category.equals(name))).go();
+      await (_db.delete(_db.customCategories)..where((c) => c.name.equals(name))).go();
+    });
   }
 
   /// Para de lançar sozinho. Os lançamentos que já foram criados ficam.
@@ -511,6 +549,7 @@ class LedgerRepository {
       await _db.delete(_db.invoicePayments).go();
       await _db.delete(_db.recurrences).go();
       await _db.delete(_db.budgets).go();
+      await _db.delete(_db.customCategories).go();
       // O saldo volta a zero, mas o servidor de IA configurado é mantido.
       await (_db.update(_db.settings)..where((t) => t.id.equals(1)))
           .write(const SettingsCompanion(openBalanceCents: Value(0), trackedFrom: Value(null)));
@@ -527,6 +566,7 @@ class LedgerRepository {
       await _db.delete(_db.invoicePayments).go();
       await _db.delete(_db.recurrences).go();
       await _db.delete(_db.budgets).go();
+      await _db.delete(_db.customCategories).go();
       await _db.batch((b) {
         b.insertAll(_db.transactions, [
           for (final t in seed.tx)

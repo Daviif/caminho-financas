@@ -16,6 +16,7 @@ import '../ai/ai_server_sheet.dart';
 import '../cards/card_detail.dart';
 import '../cards/card_form.dart';
 import '../budget/budget_sheet.dart';
+import '../categories/categories_sheet.dart';
 import '../cards/pay_invoice_sheet.dart';
 import '../recurring/recurring_sheet.dart';
 import '../reminders/reminder_sheet.dart';
@@ -67,6 +68,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 showAiServerSheet(context);
               } else if (v == 'budget') {
                 showBudgetSheet(context);
+              } else if (v == 'categories') {
+                showCategoriesSheet(context);
               } else if (v == 'remind') {
                 showReminderSheet(context);
               } else if (v == 'recurring') {
@@ -96,6 +99,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           : 'Servidor de IA (ligado)',
                       style: body(14))),
               PopupMenuItem(value: 'budget', child: Text('Orçamento por categoria', style: body(14))),
+              PopupMenuItem(value: 'categories', child: Text('Minhas categorias', style: body(14))),
               PopupMenuItem(
                   value: 'remind',
                   child: Text(
