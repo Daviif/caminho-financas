@@ -84,7 +84,8 @@ segredos no build. Veja [backend/README.md](backend/README.md).
 
 ## Instalar no iPhone sem App Store
 Veja [IOS.md](IOS.md): o GitHub Actions gera um IPA sem assinatura e o
-SideStore/AltStore assina no seu aparelho com o seu Apple ID.
+SideStore/AltStore assina no seu aparelho com o seu Apple ID. Cada versão também vira um Release com uma
+**fonte do SideStore**, então as atualizações chegam no próprio SideStore (veja a seção 2b).
 
 ## Privacidade e segurança
 - Nenhum dado financeiro sai do aparelho. A única chamada de rede é a frase por

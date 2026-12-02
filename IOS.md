@@ -25,6 +25,22 @@ Apple ID gratuito e instala. Você não precisa de Mac.
 3. Ajustes › Geral › VPN e Gerenciamento de Dispositivo: confie no seu Apple ID.
 4. Ajustes › Privacidade e Segurança › **Modo Desenvolvedor**: ligar.
 
+## 2b. Atualizar sem baixar o IPA de novo (fonte do SideStore)
+A cada push na `main` com o CI verde, o GitHub publica um **Release** com o IPA e um `apps.json`
+(uma "fonte", no formato do AltStore). Com a fonte adicionada, as versões novas aparecem no SideStore
+e você só toca em **Atualizar**: nada de baixar IPA no GitHub nem usar o computador.
+
+1. No SideStore: **Fontes** → **+** → cole
+   `https://github.com/Daviif/caminho-financas/releases/latest/download/apps.json`
+2. Abra o **Caminho** na fonte. Na primeira vez, **Instalar** (por cima do que você já tem, se o
+   identificador for o mesmo; faça um backup antes por precaução: menu ⋯ › Fazer backup).
+3. Depois, quando houver versão nova, ela aparece em **Atualizações**: toque em **Atualizar**.
+
+Limites: o iOS não deixa um app se instalar sozinho com certificado gratuito, então o toque em
+Atualizar continua sendo seu. O SideStore renova o app em segundo plano (para não expirar em 7 dias),
+mas isso é a renovação, não a instalação de versões novas. O IPA fica público no Release (o app é
+open source e não leva nenhum dado seu).
+
 ## 3. Toque nas costas (duplo toque) para lançar
 O app responde ao link `caminho://app/add`. Sem código nativo extra:
 1. App **Atalhos** → novo atalho → ação **Abrir URLs** → `caminho://app/add`.

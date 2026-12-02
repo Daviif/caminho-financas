@@ -51,8 +51,13 @@ jobs:
           gem install xcodeproj --no-document
           ruby tools/add_widget_target.rb ios/Runner.xcodeproj
 
+      # Versão crescente a cada execução: é o que o SideStore compara para
+      # saber que há atualização.
       - name: Build sem assinatura
-        run: flutter build ios --release --no-codesign
+        run: >
+          flutter build ios --release --no-codesign
+          --build-name=1.0.${{ github.run_number }}
+          --build-number=${{ github.run_number }}
 
       - name: Empacotar IPA
         run: |
@@ -66,3 +71,41 @@ jobs:
           name: caminho-${{ matrix.variant }}-ipa
           path: build/ios/iphoneos/caminho-${{ matrix.variant }}.ipa
           retention-days: 30
+
+  # Publica um Release com o IPA e o apps.json (a "fonte" que o SideStore lê).
+  # Só na main; o IPA "plain" é o que a fonte instala.
+  release:
+    needs: ipa
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: caminho-plain-ipa
+          path: dist
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: caminho-widget-ipa
+          path: dist
+      - name: Notas e fonte
+        env:
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_number }}
+        run: |
+          # notas = mensagem do commit, sem as linhas de assinatura
+          git log -1 --format=%B | grep -v -E '^(Co-Authored-By|Claude-Session):' > notes.txt
+          python3 tools/make_source.py dist/caminho-plain.ipa "1.0.$RUN" "$RUN" "$REPO" "v1.0.$RUN" notes.txt dist/apps.json
+          python3 -c "import json;json.load(open('dist/apps.json'))"
+      - name: Criar Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_number }}
+        run: |
+          files=(dist/caminho-plain.ipa dist/apps.json)
+          [ -f dist/caminho-widget.ipa ] && files+=(dist/caminho-widget.ipa)
+          gh release create "v1.0.$RUN" "${files[@]}" \
+            --title "Caminho 1.0.$RUN" --notes-file notes.txt --target "$GITHUB_SHA"
