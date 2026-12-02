@@ -34,6 +34,7 @@ class _PayInvoiceSheetState extends ConsumerState<_PayInvoiceSheet> {
       TextEditingController(text: _field(widget.info.remaining));
   String _date = ymd(DateTime.now());
   String _source = payAccount;
+  String? _account;
   String? _error;
   bool _busy = false;
 
@@ -76,6 +77,7 @@ class _PayInvoiceSheetState extends ConsumerState<_PayInvoiceSheet> {
             amountCents: cents,
             paidDate: _date,
             source: _source,
+            accountId: _account,
           );
       if (!mounted) return;
       final quitou = cents >= i.remaining;
@@ -105,6 +107,7 @@ class _PayInvoiceSheetState extends ConsumerState<_PayInvoiceSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final accounts = ref.watch(ledgerProvider).value?.accounts ?? const <Account>[];
     final i = widget.info;
     final more = _cents > i.remaining && i.remaining > 0;
     return Padding(
@@ -163,6 +166,16 @@ class _PayInvoiceSheetState extends ConsumerState<_PayInvoiceSheet> {
             _chip('Dinheiro', _source == payCash,
                 () => setState(() => _source = payCash), const Key('paySourceCash')),
           ]),
+          if (_source == payAccount && accounts.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, children: [
+              _chip('Conta principal', _account == null, () => setState(() => _account = null),
+                  const Key('payAcct_main')),
+              for (final ac in accounts)
+                _chip(ac.name, _account == ac.id, () => setState(() => _account = ac.id),
+                    Key('payAcct_${ac.id}')),
+            ]),
+          ],
           const SizedBox(height: 6),
           Text(
               _source == payAccount

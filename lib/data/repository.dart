@@ -40,6 +40,7 @@ class LedgerRepository {
         groupId: r.groupId,
         viaCard: r.viaCard,
         recurrenceId: r.recurrenceId,
+        accountId: r.accountId,
       );
 
   Recurrence _rec(RecurrenceRow r) => Recurrence(
@@ -53,6 +54,7 @@ class LedgerRepository {
         day: r.day,
         startMonth: r.startMonth,
         lastMonth: r.lastMonth,
+        accountId: r.accountId,
       );
 
   InvoicePayment _pay(PaymentRow r) => InvoicePayment(
@@ -62,6 +64,7 @@ class LedgerRepository {
         amountCents: r.amountCents,
         paidDate: r.paidDate,
         source: r.source,
+        accountId: r.accountId,
       );
 
   CardAccount _card(CardRow r) => CardAccount(
@@ -83,13 +86,17 @@ class LedgerRepository {
     final recQ = _db.select(_db.recurrences);
     final budQ = _db.select(_db.budgets);
     final catQ = _db.select(_db.customCategories);
-    return _combine(txQ.watch(), cardQ.watch(), setQ.watch(), payQ.watch(), recQ.watch(), budQ.watch(), catQ.watch());
+    final accQ = _db.select(_db.accounts);
+    final trfQ = _db.select(_db.transfers);
+    return _combine([
+      txQ.watch(), cardQ.watch(), setQ.watch(), payQ.watch(), recQ.watch(),
+      budQ.watch(), catQ.watch(), accQ.watch(), trfQ.watch(),
+    ]);
   }
 
-  Stream<Ledger> _combine(Stream<List<TxRow>> a, Stream<List<CardRow>> b,
-      Stream<List<SettingsRow>> c, Stream<List<PaymentRow>> d, Stream<List<RecurrenceRow>> e, Stream<List<BudgetRow>> f, Stream<List<CustomCategoryRow>> g) async* {
+  Stream<Ledger> _combine(List<Stream<dynamic>> streams) async* {
     // Reconsulta tudo a cada mudança: os volumes são pequenos.
-    await for (final _ in _merge([a, b, c, d, e, f, g])) {
+    await for (final _ in _merge(streams)) {
       yield await loadLedger();
     }
   }
@@ -124,6 +131,10 @@ class LedgerRepository {
     final recs = await (_db.select(_db.recurrences)..orderBy([(t) => OrderingTerm.asc(t.id)])).get();
     final budgetRows = await _db.select(_db.budgets).get();
     final customRows = await (_db.select(_db.customCategories)..orderBy([(t) => OrderingTerm.asc(t.name)])).get();
+    final accRows = await (_db.select(_db.accounts)..orderBy([(t) => OrderingTerm.asc(t.name)])).get();
+    final trfRows = await (_db.select(_db.transfers)
+          ..orderBy([(t) => OrderingTerm.asc(t.date), (t) => OrderingTerm.asc(t.id)]))
+        .get();
     final s = await (_db.select(_db.settings)..where((t) => t.id.equals(1))).getSingleOrNull();
     // Na primeira vez (instalação nova ou atualização), começa a acompanhar as
     // faturas a partir de hoje: as que já venceram antes não viram "atrasadas".
@@ -144,6 +155,15 @@ class LedgerRepository {
       recurrences: recs.map(_rec).toList(),
       reminders: ReminderConfig(on: s?.remindersOn ?? false, daysBefore: s?.remindDays ?? 2),
       budgets: {for (final b in budgetRows) b.category: b.limitCents},
+      lockOn: s?.lockOn ?? false,
+      accounts: [
+        for (final a in accRows)
+          Account(id: a.id, name: a.name, openBalanceCents: a.openBalanceCents)
+      ],
+      transfers: [
+        for (final t in trfRows)
+          Transfer(id: t.id, date: t.date, from: t.fromAccount, to: t.toAccount, amountCents: t.amountCents)
+      ],
       customCategories: [for (final c in customRows) CustomCategory(c.name, TxType.fromCode(c.type))],
     );
   }
@@ -161,8 +181,13 @@ class LedgerRepository {
     int installments = 1,
     String? viaCard,
     int? recurrenceId,
+    String? accountId,
   }) async {
     if (amountCents <= 0) throw ArgumentError.value(amountCents, 'amountCents');
+    // Só entrada e débito mexem numa conta; crédito e dinheiro não têm conta.
+    final onAccount = type == TxType.income || pay == payAccount;
+    final acc = onAccount ? accountId : null;
+    await _checkAccount(acc);
     // Só o crédito (pay = id do cartão) parcela; débito (conta) e dinheiro não.
     final onCard = type == TxType.expense && pay != payAccount && pay != payCash;
     final debitCard = type == TxType.expense && pay == payAccount ? viaCard : null;
@@ -188,6 +213,7 @@ class LedgerRepository {
             pay: type == TxType.income ? payAccount : pay,
             viaCard: Value(debitCard),
             recurrenceId: Value(recurrenceId),
+            accountId: Value(acc),
             installmentNo: Value(i + 1),
             installmentTotal: Value(n),
             groupId: Value(group),
@@ -206,6 +232,7 @@ class LedgerRepository {
     required String cat,
     required String pay,
     String? viaCard,
+    String? accountId,
   }) async {
     final ym = ymOf(date);
     final isIncome = type == TxType.income;
@@ -219,6 +246,7 @@ class LedgerRepository {
             category: cat,
             pay: rulePay,
             viaCard: Value(debitCard),
+            accountId: Value(isIncome || rulePay == payAccount ? accountId : null),
             day: parseYmd(date).day,
             startMonth: ym,
             lastMonth: ym,
@@ -226,7 +254,7 @@ class LedgerRepository {
       // valida e grava o primeiro lançamento; se falhar, a regra também é desfeita
       await addPurchase(
           date: date, type: type, amountCents: amountCents, desc: desc, cat: cat,
-          pay: pay, viaCard: viaCard, recurrenceId: id);
+          pay: pay, viaCard: viaCard, recurrenceId: id, accountId: accountId);
     });
   }
 
@@ -253,6 +281,7 @@ class LedgerRepository {
                 pay: r.pay,
                 viaCard: Value(r.viaCard),
                 recurrenceId: Value(r.id),
+                accountId: Value(r.accountId),
               ),
           ]);
         });
@@ -391,12 +420,14 @@ class LedgerRepository {
     required String pay,
     int installments = 1,
     String? viaCard,
+    String? accountId,
   }) async {
     await _db.transaction(() async {
       await deletePurchase(old);
       await addPurchase(
           date: date, type: type, amountCents: amountCents, desc: desc,
-          cat: cat, pay: pay, installments: installments, viaCard: viaCard);
+          cat: cat, pay: pay, installments: installments, viaCard: viaCard,
+          accountId: accountId);
     });
   }
 
@@ -408,8 +439,11 @@ class LedgerRepository {
     required int amountCents,
     required String paidDate,
     String source = payAccount,
+    String? accountId,
   }) async {
     if (amountCents <= 0) throw ArgumentError.value(amountCents, 'amountCents', 'valor deve ser maior que zero');
+    final acc = source == payAccount ? accountId : null;
+    await _checkAccount(acc);
     if (source != payAccount && source != payCash) throw ArgumentError.value(source, 'source');
     if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(dueDate) || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(paidDate)) {
       throw ArgumentError('data inválida');
@@ -422,6 +456,7 @@ class LedgerRepository {
           amountCents: amountCents,
           paidDate: paidDate,
           source: Value(source),
+          accountId: Value(acc),
         ));
   }
 
@@ -512,6 +547,66 @@ class LedgerRepository {
         id: const Value(1), remindersOn: Value(on), remindDays: Value(daysBefore)));
   }
 
+  Future<void> _checkAccount(String? id) async {
+    if (id == null) return;
+    final k = await (_db.select(_db.accounts)..where((a) => a.id.equals(id))).getSingleOrNull();
+    if (k == null) throw ArgumentError('Essa conta não existe.');
+  }
+
+  /// Cria uma conta (além da principal) com saldo inicial; devolve o id.
+  Future<String> addAccount(String name, {int openBalanceCents = 0}) async {
+    final n = name.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (n.isEmpty) throw ArgumentError('Dê um nome para a conta.');
+    if (n.length > 30) throw ArgumentError('O nome pode ter até 30 letras.');
+    final all = (await _db.select(_db.accounts).get()).map((a) => a.name.toLowerCase()).toList();
+    if (all.contains(n.toLowerCase()) || n.toLowerCase() == 'conta principal') {
+      throw ArgumentError('Já existe uma conta com esse nome.');
+    }
+    final id = 'a${DateTime.now().microsecondsSinceEpoch}';
+    await _db.into(_db.accounts)
+        .insert(AccountsCompanion.insert(id: id, name: n, openBalanceCents: Value(openBalanceCents)));
+    return id;
+  }
+
+  /// Apaga uma conta que não tem lançamentos, pagamentos, regras nem transferências.
+  Future<void> deleteAccount(String id) async {
+    await _checkAccount(id);
+    final used = (await (_db.select(_db.transactions)..where((t) => t.accountId.equals(id))).get()).isNotEmpty ||
+        (await (_db.select(_db.invoicePayments)..where((t) => t.accountId.equals(id))).get()).isNotEmpty ||
+        (await (_db.select(_db.recurrences)..where((t) => t.accountId.equals(id))).get()).isNotEmpty ||
+        (await (_db.select(_db.transfers)
+                  ..where((t) => t.fromAccount.equals(id) | t.toAccount.equals(id)))
+                .get())
+            .isNotEmpty;
+    if (used) throw ArgumentError('Essa conta já tem movimentações; não dá para apagar.');
+    await (_db.delete(_db.accounts)..where((a) => a.id.equals(id))).go();
+  }
+
+  /// Move dinheiro entre contas ([from]/[to] nulo = principal). Não é gasto nem entrada.
+  Future<void> addTransfer({
+    required String date,
+    String? from,
+    String? to,
+    required int amountCents,
+  }) async {
+    if (amountCents <= 0) throw ArgumentError('Digite um valor maior que zero.');
+    if (from == to) throw ArgumentError('Escolha contas diferentes.');
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date)) throw ArgumentError('Data inválida.');
+    await _checkAccount(from);
+    await _checkAccount(to);
+    await _db.into(_db.transfers).insert(TransfersCompanion.insert(
+        date: date, fromAccount: Value(from), toAccount: Value(to), amountCents: amountCents));
+  }
+
+  Future<void> deleteTransfer(int id) =>
+      (_db.delete(_db.transfers)..where((t) => t.id.equals(id))).go();
+
+  /// Liga/desliga o bloqueio do app (a confirmação com Face ID é feita na tela).
+  Future<void> setLock(bool on) async {
+    await _db.into(_db.settings)
+        .insertOnConflictUpdate(SettingsCompanion(id: const Value(1), lockOn: Value(on)));
+  }
+
   Future<void> setOpenBalance(int cents) async {
     await _db.into(_db.settings).insertOnConflictUpdate(
         SettingsCompanion.insert(id: const Value(1), openBalanceCents: Value(cents)));
@@ -550,6 +645,8 @@ class LedgerRepository {
       await _db.delete(_db.recurrences).go();
       await _db.delete(_db.budgets).go();
       await _db.delete(_db.customCategories).go();
+      await _db.delete(_db.transfers).go();
+      await _db.delete(_db.accounts).go();
       // O saldo volta a zero, mas o servidor de IA configurado é mantido.
       await (_db.update(_db.settings)..where((t) => t.id.equals(1)))
           .write(const SettingsCompanion(openBalanceCents: Value(0), trackedFrom: Value(null)));
@@ -567,6 +664,8 @@ class LedgerRepository {
       await _db.delete(_db.recurrences).go();
       await _db.delete(_db.budgets).go();
       await _db.delete(_db.customCategories).go();
+      await _db.delete(_db.transfers).go();
+      await _db.delete(_db.accounts).go();
       await _db.batch((b) {
         b.insertAll(_db.transactions, [
           for (final t in seed.tx)

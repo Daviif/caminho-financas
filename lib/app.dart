@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'core/app_lock.dart';
 import 'core/providers.dart';
 import 'core/reminder_service.dart';
 
@@ -96,10 +97,12 @@ class _CaminhoAppState extends State<CaminhoApp> with WidgetsBindingObserver {
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
         routerConfig: _router,
-        builder: (context, child) => WidgetSync(
-          child: ReminderSync(
-            child: DefaultTextStyle(
-                style: body(15), child: child ?? const SizedBox.shrink()),
+        builder: (context, child) => AppLockGate(
+          child: WidgetSync(
+            child: ReminderSync(
+              child: DefaultTextStyle(
+                  style: body(15), child: child ?? const SizedBox.shrink()),
+            ),
           ),
         ),
       );

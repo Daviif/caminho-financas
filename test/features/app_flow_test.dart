@@ -4,6 +4,7 @@ import 'package:caminho_financas/core/providers.dart';
 import 'package:caminho_financas/core/reminder_service.dart';
 import 'package:caminho_financas/domain/reminders.dart';
 import 'package:caminho_financas/core/widgets/common.dart';
+import 'package:caminho_financas/core/app_lock.dart';
 import 'package:caminho_financas/data/db.dart';
 import 'package:caminho_financas/data/repository.dart';
 import 'package:caminho_financas/domain/ledger.dart';
@@ -46,6 +47,20 @@ class FakeScheduler implements ReminderScheduler {
   Future<void> replaceAll(List<Reminder> reminders) async => plans.add(reminders);
 }
 
+class FakeAuth implements AppAuthenticator {
+  FakeAuth({this.available = true, this.result = true});
+  bool available;
+  bool result;
+  int calls = 0;
+  @override
+  Future<bool> isAvailable() async => available;
+  @override
+  Future<bool> authenticate(String reason) async {
+    calls++;
+    return result;
+  }
+}
+
 void main() {
   setUpAll(loadTestFonts);
 
@@ -68,7 +83,7 @@ void main() {
 
   Future<void> pumpApp(WidgetTester t,
       {String location = '/', Future<void> Function()? before, bool seed = true,
-      http.Client? client, BackupIo? io, ReminderScheduler? scheduler}) async {
+      http.Client? client, BackupIo? io, ReminderScheduler? scheduler, AppAuthenticator? auth}) async {
     await t.binding.setSurfaceSize(const Size(400, 1600));
     await t.runAsync(() async {
       if (seed) await repo.seedIfEmpty();
@@ -80,6 +95,7 @@ void main() {
         if (client != null) httpClientProvider.overrideWithValue(client),
         if (io != null) backupIoProvider.overrideWithValue(io),
         reminderSchedulerProvider.overrideWithValue(scheduler ?? FakeScheduler()),
+        authenticatorProvider.overrideWithValue(auth ?? FakeAuth()),
       ],
       child: CaminhoApp(initialLocation: location),
     ));
@@ -1635,5 +1651,111 @@ void main() {
   testWidgets('categoria própria aparece nas categorias do lançamento', (t) async {
     await pumpApp(t, location: '/add', seed: false, before: () => repo.addCategory('Pets', TxType.expense));
     expect(find.text('Pets'), findsOneWidget);
+  });
+
+  testWidgets('Bloqueio: ligar confirma, tranca ao voltar e destranca com Face ID', (t) async {
+    final auth = FakeAuth();
+    await pumpApp(t, seed: false, auth: auth);
+    expect(find.byKey(const Key('lockScreen')), findsNothing);
+
+    await tapVisible(t, find.byKey(const Key('moreMenu')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Bloqueio com Face ID (desligado)'));
+    await t.pumpAndSettle();
+    expect(auth.calls, 1);
+    expect(find.text('Bloqueio ligado. O app pede Face ID ao abrir.'), findsOneWidget);
+    expect(find.byKey(const Key('lockScreen')), findsNothing); // já está aberto
+
+    // vai para segundo plano e volta: tranca e pede Face ID
+    auth.result = false;
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('lockScreen')), findsOneWidget); // não reconheceu
+
+    auth.result = true;
+    await t.tap(find.byKey(const Key('unlockBtn')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('lockScreen')), findsNothing);
+  });
+
+  testWidgets('Bloqueio ligado: o app já abre trancado', (t) async {
+    final auth = FakeAuth(result: false);
+    await pumpApp(t, seed: false, auth: auth, before: () => repo.setLock(true));
+    expect(find.byKey(const Key('lockScreen')), findsOneWidget);
+    expect(auth.calls, greaterThan(0));
+    auth.result = true;
+    await t.tap(find.byKey(const Key('unlockBtn')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('lockScreen')), findsNothing);
+  });
+
+  testWidgets('Bloqueio: sem Face ID/código no aparelho não liga', (t) async {
+    await pumpApp(t, seed: false, auth: FakeAuth(available: false));
+    await tapVisible(t, find.byKey(const Key('moreMenu')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Bloqueio com Face ID (desligado)'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('não tem Face ID'), findsOneWidget);
+    expect((await t.runAsync(() => repo.loadLedger()))!.lockOn, isFalse);
+  });
+
+  testWidgets('Contas: criar, transferir e ver o saldo de cada uma', (t) async {
+    await pumpApp(t, seed: false, before: () => repo.setOpenBalance(100000));
+    await tapVisible(t, find.byKey(const Key('moreMenu')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Contas e transferências'));
+    await t.pumpAndSettle();
+    expect(t.widget<Text>(find.byKey(const Key('acctBal_main'))).data, 'R\$ 1.000,00');
+
+    await t.ensureVisible(find.byKey(const Key('acctNameField')));
+    await t.enterText(find.byKey(const Key('acctNameField')), 'Conta principal');
+    await tapVisible(t, find.byKey(const Key('acctAdd')));
+    expect(find.byKey(const Key('acctError')), findsOneWidget);
+
+    await t.ensureVisible(find.byKey(const Key('acctNameField')));
+    await t.enterText(find.byKey(const Key('acctNameField')), 'Poupança');
+    await t.ensureVisible(find.byKey(const Key('acctOpenField')));
+    await t.enterText(find.byKey(const Key('acctOpenField')), '500,00');
+    await tapVisible(t, find.byKey(const Key('acctAdd')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('acctError')), findsNothing);
+    expect(t.widget<Text>(find.byKey(const Key('acctTotal'))).data, 'R\$ 1.500,00');
+
+    await t.ensureVisible(find.byKey(const Key('trfAmount')));
+    await t.enterText(find.byKey(const Key('trfAmount')), '200,00');
+    await tapVisible(t, find.byKey(const Key('trfDo'))); // principal → poupança (padrão)
+    await t.pumpAndSettle();
+    expect(t.widget<Text>(find.byKey(const Key('acctBal_main'))).data, 'R\$ 800,00');
+    expect(t.widget<Text>(find.byKey(const Key('acctTotal'))).data, 'R\$ 1.500,00');
+
+    await tapVisible(t, find.byKey(const Key('trfFrom_main')));
+    await tapVisible(t, find.byKey(const Key('trfTo_main')));
+    await t.ensureVisible(find.byKey(const Key('trfAmount')));
+    await t.enterText(find.byKey(const Key('trfAmount')), '1,00');
+    await tapVisible(t, find.byKey(const Key('trfDo')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('trfError')), findsOneWidget); // mesma conta
+  });
+
+  testWidgets('Lançar entrada numa conta extra', (t) async {
+    late String acc;
+    await pumpApp(t, location: '/add', seed: false, before: () async {
+      acc = await repo.addAccount('Poupança');
+    });
+    await tapVisible(t, find.text('Entrada'));
+    expect(find.byKey(const Key('acct_main')), findsOneWidget);
+    await tapVisible(t, find.byKey(Key('acct_$acc')));
+    await typeAmount(t, '25');
+    await tapVisible(t, find.text('Extra'));
+    await saveAndLeave(t);
+    final l = (await t.runAsync(() => repo.loadLedger()))!;
+    expect(l.tx.single.accountId, acc);
+    expect(l.accountBalance(acc), 2500);
+    expect(l.accountBalance(null), 0);
   });
 }

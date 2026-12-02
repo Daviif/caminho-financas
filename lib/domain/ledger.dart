@@ -136,6 +136,9 @@ class Ledger {
     this.reminders = const ReminderConfig(),
     this.budgets = const {},
     this.customCategories = const [],
+    this.lockOn = false,
+    this.accounts = const [],
+    this.transfers = const [],
   });
 
   final List<Tx> tx;
@@ -159,6 +162,13 @@ class Ledger {
 
   /// Orçamento mensal por categoria de gasto (categoria → centavos).
   final Map<String, int> budgets;
+
+  /// Contas além da principal e transferências entre contas.
+  final List<Account> accounts;
+  final List<Transfer> transfers;
+
+  /// Bloqueio do app com Face ID / código do aparelho.
+  final bool lockOn;
 
   /// Categorias criadas pelo usuário.
   final List<CustomCategory> customCategories;
@@ -217,9 +227,22 @@ class Ledger {
 
   /// Saldo = inicial + entradas − débitos − faturas pagas pela conta. Compras no
   /// crédito só abatem quando a fatura é paga; dinheiro em mãos não mexe aqui.
-  int balance() {
-    var b = openBalanceCents;
+  int balance() => accountBalance(null, all: true);
+
+  /// Saldo de uma conta ([id] nulo = principal). Com [all], soma todas as
+  /// contas (as transferências se anulam).
+  int accountBalance(String? id, {bool all = false}) {
+    bool mine(String? a) => all || a == id;
+    var b = 0;
+    if (all) {
+      b = openBalanceCents + accounts.fold(0, (s, a) => s + a.openBalanceCents);
+    } else if (id == null) {
+      b = openBalanceCents;
+    } else {
+      b = accounts.where((a) => a.id == id).firstOrNull?.openBalanceCents ?? 0;
+    }
     for (final t in tx) {
+      if (!mine(t.accountId)) continue;
       if (t.type == TxType.income) {
         b += t.amountCents;
       } else if (t.pay == payAccount) {
@@ -228,10 +251,20 @@ class Ledger {
     }
     // Pagar a fatura tira da conta (a menos que tenha sido com dinheiro em mãos).
     for (final p in payments) {
-      if (p.source == payAccount) b -= p.amountCents;
+      if (p.source == payAccount && mine(p.accountId)) b -= p.amountCents;
+    }
+    if (!all) {
+      for (final t in transfers) {
+        if (t.to == id) b += t.amountCents;
+        if (t.from == id) b -= t.amountCents;
+      }
     }
     return b;
   }
+
+  /// Nome de uma conta ([id] nulo = principal).
+  String accountName(String? id) =>
+      id == null ? 'Conta principal' : (accounts.where((a) => a.id == id).firstOrNull?.name ?? 'Conta');
 
   /// Ciclo de fatura que contém [ref] (ou o k-ésimo seguinte, com [offset]).
   /// A compra feita no dia do fechamento já vai para a fatura seguinte; a fatura
@@ -442,6 +475,7 @@ class Ledger {
       installments: parts.length > 1 ? first.installmentTotal : 1,
       complete: complete,
       viaCard: first.viaCard,
+      accountId: first.accountId,
     );
   }
 

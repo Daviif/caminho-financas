@@ -214,4 +214,38 @@ void main() {
     m.remove('customCategories'); // backup antigo
     expect(repo2.summarizeBackup(jsonEncode(m)).categories, 0);
   });
+
+  test('backup leva contas, transferências e a conta de cada lançamento', () async {
+    final a = await repo.addAccount('Poupança', openBalanceCents: 1234);
+    await repo.addPurchase(date: '2026-03-03', type: TxType.income, amountCents: 3000, desc: 'y', cat: 'Extra', pay: payAccount, accountId: a);
+    await repo.addTransfer(date: '2026-03-04', to: a, amountCents: 500);
+    final card = await repo.addCard(name: 'C', closingDay: 10, dueDay: 20);
+    await repo.payInvoice(cardId: card, dueDate: '2026-03-20', amountCents: 100, paidDate: '2026-03-18', accountId: a);
+    final json = await repo.exportBackup();
+    final before = await repo.loadLedger();
+
+    final db2 = AppDatabase(NativeDatabase.memory());
+    addTearDown(db2.close);
+    final repo2 = LedgerRepository(db2, clock: () => DateTime(2026, 3, 20));
+    final sum = await repo2.restoreBackup(json);
+    expect((sum.accounts, sum.transfers), (1, 1));
+    final after = await repo2.loadLedger();
+    expect(after.accountBalance(a), before.accountBalance(a));
+    expect(after.accountBalance(null), before.accountBalance(null));
+    expect(after.balance(), before.balance());
+
+    Map<String, dynamic> m() => jsonDecode(json) as Map<String, dynamic>;
+    final bad1 = m();
+    (bad1['transactions'] as List).first['accountId'] = 'fantasma';
+    expect(() => repo2.summarizeBackup(jsonEncode(bad1)), throwsA(anything));
+    final bad2 = m();
+    (bad2['transfers'] as List).first['from'] = a; // origem = destino
+    expect(() => repo2.summarizeBackup(jsonEncode(bad2)), throwsA(anything));
+    final old = m()
+      ..remove('accounts')
+      ..remove('transfers')
+      ..['transactions'] = [];
+    old['payments'] = [];
+    expect(repo2.summarizeBackup(jsonEncode(old)).accounts, 0);
+  });
 }

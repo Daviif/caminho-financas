@@ -952,4 +952,84 @@ void main() {
       expect((await repo.loadLedger()).customCategories, isEmpty);
     });
   });
+
+  group('contas', () {
+    test('saldo por conta, total e transferências que não mudam o total', () async {
+      await repo.setOpenBalance(100000);
+      final poup = await repo.addAccount('Poupança', openBalanceCents: 50000);
+      expect((await repo.loadLedger()).balance(), 150000);
+
+      await repo.addTx(date: '2026-03-02', type: TxType.income, amountCents: 20000, desc: 'x', cat: 'Extra', pay: payAccount);
+      await repo.addPurchase(date: '2026-03-03', type: TxType.income, amountCents: 30000, desc: 'y', cat: 'Extra', pay: payAccount, accountId: poup);
+      await repo.addPurchase(date: '2026-03-04', type: TxType.expense, amountCents: 5000, desc: 'z', cat: 'Outros', pay: payAccount, accountId: poup);
+      // crédito e dinheiro não pertencem a conta nenhuma
+      await repo.addPurchase(date: '2026-03-05', type: TxType.expense, amountCents: 700, desc: 'din', cat: 'Outros', pay: payCash, accountId: poup);
+      var l = await repo.loadLedger();
+      expect(l.tx.firstWhere((t) => t.desc == 'din').accountId, isNull);
+      expect(l.accountBalance(null), 120000);
+      expect(l.accountBalance(poup), 75000);
+      expect(l.balance(), 195000);
+
+      await repo.addTransfer(date: '2026-03-06', from: null, to: poup, amountCents: 10000);
+      l = await repo.loadLedger();
+      expect(l.accountBalance(null), 110000);
+      expect(l.accountBalance(poup), 85000);
+      expect(l.balance(), 195000);
+
+      await repo.deleteTransfer(l.transfers.single.id);
+      expect((await repo.loadLedger()).accountBalance(poup), 75000);
+    });
+
+    test('fatura paga por uma conta tira dela', () async {
+      final poup = await repo.addAccount('Poupança', openBalanceCents: 50000);
+      final card = await newCard();
+      await repo.payInvoice(cardId: card, dueDate: '2026-03-20', amountCents: 8000, paidDate: '2026-03-18', accountId: poup);
+      final l = await repo.loadLedger();
+      expect(l.accountBalance(poup), 42000);
+      expect(l.accountBalance(null), 0);
+    });
+
+    test('validações', () async {
+      await repo.addAccount('Poupança');
+      for (final bad in ['', '  ', 'poupança', 'Conta principal', 'x' * 31]) {
+        expect(() => repo.addAccount(bad), throwsArgumentError, reason: bad);
+      }
+      expect(() => repo.addTransfer(date: '2026-03-01', from: null, to: null, amountCents: 1), throwsArgumentError);
+      expect(() => repo.addTransfer(date: '2026-03-01', from: null, to: 'nope', amountCents: 1), throwsArgumentError);
+      expect(() => repo.addTransfer(date: '2026-03-01', from: null, to: null, amountCents: 0), throwsArgumentError);
+      expect(() => repo.addPurchase(date: '2026-03-01', type: TxType.income, amountCents: 1, desc: 'a', cat: 'Extra', pay: payAccount, accountId: 'nope'),
+          throwsArgumentError);
+    });
+
+    test('só apaga conta sem movimentações', () async {
+      final a = await repo.addAccount('A');
+      final b = await repo.addAccount('B');
+      await repo.addPurchase(date: '2026-03-01', type: TxType.income, amountCents: 100, desc: 'a', cat: 'Extra', pay: payAccount, accountId: a);
+      expect(() => repo.deleteAccount(a), throwsArgumentError);
+      await repo.deleteAccount(b);
+      expect((await repo.loadLedger()).accounts.map((x) => x.id), [a]);
+    });
+
+    test('recorrência e edição levam a conta', () async {
+      final a = await repo.addAccount('A', openBalanceCents: 0);
+      await repo.addRecurring(date: '2026-02-10', type: TxType.income, amountCents: 1000, desc: 'Salário', cat: 'Salário', pay: payAccount, accountId: a);
+      await repo.applyRecurrences();
+      var l = await repo.loadLedger();
+      expect(l.tx.every((t) => t.accountId == a), isTrue);
+      expect(l.tx.length, greaterThan(1));
+      final p = l.purchaseOf(l.tx.first);
+      await repo.replacePurchase(p, date: p.date, type: p.type, amountCents: 1500, desc: 'S', cat: 'Salário', pay: payAccount, accountId: null);
+      l = await repo.loadLedger();
+      expect(l.tx.firstWhere((t) => t.desc == 'S').accountId, isNull);
+    });
+
+    test('clearAll apaga contas e transferências', () async {
+      final a = await repo.addAccount('A');
+      await repo.addTransfer(date: '2026-03-01', to: a, amountCents: 5);
+      await repo.clearAll();
+      final l = await repo.loadLedger();
+      expect(l.accounts, isEmpty);
+      expect(l.transfers, isEmpty);
+    });
+  });
 }

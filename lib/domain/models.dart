@@ -31,6 +31,7 @@ class Tx {
     this.groupId,
     this.viaCard,
     this.recurrenceId,
+    this.accountId,
   });
 
   final int id;
@@ -53,6 +54,9 @@ class Tx {
 
   /// Veio de um lançamento recorrente (a regra pode ter sido parada depois).
   final int? recurrenceId;
+
+  /// Conta em que entrou/saiu (nulo = principal). Só vale para entrada e débito.
+  final String? accountId;
 
   bool get isExpense => type == TxType.expense;
   bool get isInstallment => installmentTotal > 1;
@@ -163,6 +167,7 @@ class PurchaseRef {
     this.groupId,
     this.complete = true,
     this.viaCard,
+    this.accountId,
   });
 
   final List<int> ids; // linhas do banco que formam a compra
@@ -179,6 +184,7 @@ class PurchaseRef {
   /// editada como um todo (só apagada), pois não dá para reconstruí-la.
   final bool complete;
   final String? viaCard; // cartão usado no débito, se houver
+  final String? accountId; // conta (nulo = principal)
 }
 
 /// Pagamento (baixa) de uma fatura de cartão. A fatura é identificada pelo
@@ -192,6 +198,7 @@ class InvoicePayment {
     required this.amountCents,
     required this.paidDate,
     this.source = payAccount,
+    this.accountId,
   });
   final int id;
   final String cardId;
@@ -199,6 +206,7 @@ class InvoicePayment {
   final int amountCents;
   final String paidDate; // quando foi pago
   final String source; // payAccount (sai do saldo) ou payCash (dinheiro em mãos)
+  final String? accountId; // conta de onde saiu (nulo = principal)
 }
 
 /// Como o pagamento de um lançamento aparece para o usuário.
@@ -225,6 +233,7 @@ class Recurrence {
     required this.day,
     required this.startMonth,
     required this.lastMonth,
+    this.accountId,
   });
 
   final int id;
@@ -237,4 +246,29 @@ class Recurrence {
   final int day; // 1–31
   final String startMonth; // YYYY-MM
   final String lastMonth; // YYYY-MM do último lançamento gerado
+  final String? accountId;
+}
+
+/// Conta além da principal.
+class Account {
+  const Account({required this.id, required this.name, required this.openBalanceCents});
+  final String id;
+  final String name;
+  final int openBalanceCents;
+}
+
+/// Transferência entre contas (nulo = conta principal).
+class Transfer {
+  const Transfer({
+    required this.id,
+    required this.date,
+    required this.from,
+    required this.to,
+    required this.amountCents,
+  });
+  final int id;
+  final String date;
+  final String? from;
+  final String? to;
+  final int amountCents;
 }

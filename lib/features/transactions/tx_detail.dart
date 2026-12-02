@@ -59,6 +59,8 @@ class _TxDetail extends ConsumerWidget {
             _line('Fatura vence em', dayLabel(l.effectiveDate(tx))),
           ] else
             _line('Data', dayLabel(tx.date)),
+          if (l.accounts.isNotEmpty && (tx.type == TxType.income || tx.pay == payAccount))
+            _line('Conta', l.accountName(tx.accountId)),
           if (tx.recurrenceId != null) _line('Repete', 'Todo mês'),
           if (tx.isInstallment)
             _line('Parcela', '${tx.installmentNo} de ${tx.installmentTotal}'

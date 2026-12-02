@@ -33,6 +33,18 @@ rastreamento.
   categoria. Em **Gastos** aparecem as barras (verde, amarela a partir de 80%, vermelha ao passar, com
   "Restam" ou "Passou"), e o **Início** avisa das categorias que já usaram 80% ou mais. Compras no crédito
   contam no mês da fatura, igual aos totais de Gastos.
+- **O ano** (`Gastos › Ver o ano`): entradas e saídas mês a mês, média mensal, mês que mais gastou e as
+  categorias do ano; toque num mês para ver os totais e abrir o mês.
+- **Categorias próprias** (`⋯ › Minhas categorias`): crie categorias de gasto ou de entrada além das do app.
+  Elas aparecem ao lançar, nos filtros e no orçamento. Ao apagar uma, os lançamentos dela passam para
+  "Outros" (gastos) ou "Extra" (entradas). A frase por IA só conhece as categorias do app.
+- **Mais de uma conta** (`⋯ › Contas e transferências`): além da conta principal, crie poupança, carteira etc.
+  com saldo inicial. Entradas, débitos e pagamento de fatura escolhem de qual conta saem; o saldo do Início
+  é a soma de todas. **Transferir** move dinheiro entre contas sem contar como gasto nem entrada. Só dá para
+  apagar uma conta sem movimentações. Crédito e dinheiro em mãos não pertencem a nenhuma conta.
+- **Bloqueio com Face ID** (`⋯ › Bloqueio com Face ID`): o app pede Face ID (ou o código do iPhone) ao abrir e
+  sempre que voltar do segundo plano. Para ligar ou desligar, ele pede a confirmação na hora. O bloqueio
+  vale só neste aparelho e não entra no backup.
 - **Lembretes de fatura** (`⋯ › Lembretes de fatura`): o iPhone avisa às 9h, alguns dias antes do vencimento
   (você escolhe de 1 a 7), no dia e se passar do dia sem pagar. Os avisos são agendados no próprio aparelho,
   inclusive da fatura que ainda vai fechar, então tocam mesmo sem abrir o app. O texto não mostra valores,

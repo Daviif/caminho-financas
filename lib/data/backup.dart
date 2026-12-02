@@ -13,10 +13,14 @@ class BackupSummary {
     this.recurrences = 0,
     this.budgets = 0,
     this.categories = 0,
+    this.accounts = 0,
+    this.transfers = 0,
   });
   final int recurrences;
   final int budgets;
   final int categories;
+  final int accounts;
+  final int transfers;
   final int transactions;
   final int cards;
   final int payments;
@@ -29,7 +33,7 @@ class BackupCodec {
   final AppDatabase _db;
 
   static const appId = 'caminho-financas';
-  static const formatVersion = 5;
+  static const formatVersion = 6;
 
   Future<String> export(DateTime now) async {
     final tx = await _db.select(_db.transactions).get();
@@ -38,6 +42,8 @@ class BackupCodec {
     final recs = await _db.select(_db.recurrences).get();
     final budgetRows = await _db.select(_db.budgets).get();
     final catRows = await _db.select(_db.customCategories).get();
+    final accRows = await _db.select(_db.accounts).get();
+    final trfRows = await _db.select(_db.transfers).get();
     final st = await (_db.select(_db.settings)..where((t) => t.id.equals(1))).getSingleOrNull();
     final data = <String, Object?>{
       'app': appId,
@@ -64,7 +70,15 @@ class BackupCodec {
             'groupId': t.groupId,
             'viaCard': t.viaCard,
             'recurrenceId': t.recurrenceId,
+            'accountId': t.accountId,
           }
+      ],
+      'accounts': [
+        for (final a in accRows) {'id': a.id, 'name': a.name, 'openBalanceCents': a.openBalanceCents}
+      ],
+      'transfers': [
+        for (final t in trfRows)
+          {'id': t.id, 'date': t.date, 'from': t.fromAccount, 'to': t.toAccount, 'amountCents': t.amountCents}
       ],
       'customCategories': [
         for (final c in catRows) {'name': c.name, 'type': c.type}
@@ -85,6 +99,7 @@ class BackupCodec {
             'day': r.day,
             'startMonth': r.startMonth,
             'lastMonth': r.lastMonth,
+            'accountId': r.accountId,
           }
       ],
       'payments': [
@@ -96,6 +111,7 @@ class BackupCodec {
             'amountCents': p.amountCents,
             'paidDate': p.paidDate,
             'source': p.source,
+            'accountId': p.accountId,
           }
       ],
     };
@@ -175,6 +191,45 @@ class BackupCodec {
       ));
     }
 
+    // Backups antigos não têm contas extras.
+    final accs = <AccountsCompanion>[];
+    final accIds = <String>{};
+    for (final o in m['accounts'] == null ? const <Object?>[] : _list(m['accounts'], 'accounts')) {
+      final a = _map(o, 'conta');
+      final id = _str(a, 'id', 'conta');
+      if (!accIds.add(id)) _bad('conta repetida ($id)');
+      final name = _str(a, 'name', 'conta');
+      if (name.trim().isEmpty) _bad('conta sem nome');
+      accs.add(AccountsCompanion.insert(
+          id: id, name: name, openBalanceCents: Value(_int(a, 'openBalanceCents', 'conta', min: -1 << 50))));
+    }
+    String? acct(Map<String, Object?> o, String where) {
+      final v = _strN(o, 'accountId', where);
+      if (v != null && !accIds.contains(v)) _bad('$where: conta "$v" não existe');
+      return v;
+    }
+
+    final trfs = <TransfersCompanion>[];
+    final trfIds = <int>{};
+    for (final o in m['transfers'] == null ? const <Object?>[] : _list(m['transfers'], 'transfers')) {
+      final t = _map(o, 'transferência');
+      final id = _int(t, 'id', 'transferência', min: 1);
+      if (!trfIds.add(id)) _bad('transferência repetida (id $id)');
+      final from = _strN(t, 'from', 'transferência');
+      final to = _strN(t, 'to', 'transferência');
+      for (final x in [from, to]) {
+        if (x != null && !accIds.contains(x)) _bad('transferência: conta "$x" não existe');
+      }
+      if (from == to) _bad('transferência entre a mesma conta');
+      trfs.add(TransfersCompanion.insert(
+        id: Value(id),
+        date: _date(t, 'date', 'transferência'),
+        fromAccount: Value(from),
+        toAccount: Value(to),
+        amountCents: _int(t, 'amountCents', 'transferência', min: 1),
+      ));
+    }
+
     final txs = <TransactionsCompanion>[];
     final txIds = <int>{};
     for (final o in _list(m['transactions'], 'transactions')) {
@@ -199,6 +254,7 @@ class BackupCodec {
         groupId: Value(_strN(t, 'groupId', 'lançamento')),
         viaCard: Value(_strN(t, 'viaCard', 'lançamento')),
         recurrenceId: Value(_intN(t, 'recurrenceId', 'lançamento', min: 1)),
+        accountId: Value(acct(t, 'lançamento')),
       ));
     }
 
@@ -227,6 +283,7 @@ class BackupCodec {
         day: day,
         startMonth: start,
         lastMonth: last,
+        accountId: Value(acct(r, 'recorrência')),
       ));
     }
 
@@ -265,6 +322,7 @@ class BackupCodec {
         amountCents: _int(p, 'amountCents', 'pagamento'),
         paidDate: _date(p, 'paidDate', 'pagamento'),
         source: Value(_str(p, 'source', 'pagamento')),
+        accountId: Value(acct(p, 'pagamento')),
       ));
     }
 
@@ -277,6 +335,8 @@ class BackupCodec {
       recurrences: recs,
       budgets: budgets,
       customCategories: customCats,
+      accounts: accs,
+      transfers: trfs,
       openBalanceCents: m['openBalanceCents'] is int ? m['openBalanceCents']! as int : 0,
       trackedFrom: tracked,
     );
@@ -293,7 +353,9 @@ class BackupCodec {
       payments: p.payments.length,
       recurrences: p.recurrences.length,
       budgets: p.budgets.length,
-      categories: p.customCategories.length);
+      categories: p.customCategories.length,
+      accounts: p.accounts.length,
+      transfers: p.transfers.length);
 
   /// Troca todos os dados pelos do backup, de uma vez só: se algo falhar, nada muda.
   Future<BackupSummary> restore(String text) async {
@@ -305,6 +367,8 @@ class BackupCodec {
       await _db.delete(_db.recurrences).go();
       await _db.delete(_db.budgets).go();
       await _db.delete(_db.customCategories).go();
+      await _db.delete(_db.transfers).go();
+      await _db.delete(_db.accounts).go();
       await _db.batch((b) {
         b.insertAll(_db.cards, p.cards);
         b.insertAll(_db.transactions, p.tx);
@@ -312,6 +376,8 @@ class BackupCodec {
         b.insertAll(_db.recurrences, p.recurrences);
         b.insertAll(_db.budgets, p.budgets);
         b.insertAll(_db.customCategories, p.customCategories);
+        b.insertAll(_db.accounts, p.accounts);
+        b.insertAll(_db.transfers, p.transfers);
       });
       // Mantém o servidor de IA configurado neste aparelho.
       final has = await (_db.select(_db.settings)..where((t) => t.id.equals(1))).getSingleOrNull();
@@ -364,6 +430,8 @@ class _Parsed {
     required this.recurrences,
     required this.budgets,
     required this.customCategories,
+    required this.accounts,
+    required this.transfers,
     required this.openBalanceCents,
     required this.trackedFrom,
   });
@@ -373,6 +441,8 @@ class _Parsed {
   final List<RecurrencesCompanion> recurrences;
   final List<BudgetsCompanion> budgets;
   final List<CustomCategoriesCompanion> customCategories;
+  final List<AccountsCompanion> accounts;
+  final List<TransfersCompanion> transfers;
   final int openBalanceCents;
   final String? trackedFrom;
 }

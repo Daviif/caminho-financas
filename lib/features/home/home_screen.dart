@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/app_lock.dart';
 import '../../core/backup_io.dart';
 import '../../core/dates.dart';
 import '../../core/money.dart';
@@ -15,6 +16,7 @@ import '../../domain/models.dart';
 import '../ai/ai_server_sheet.dart';
 import '../cards/card_detail.dart';
 import '../cards/card_form.dart';
+import '../accounts/accounts_sheet.dart';
 import '../budget/budget_sheet.dart';
 import '../categories/categories_sheet.dart';
 import '../cards/pay_invoice_sheet.dart';
@@ -68,6 +70,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 showAiServerSheet(context);
               } else if (v == 'budget') {
                 showBudgetSheet(context);
+              } else if (v == 'accounts') {
+                showAccountsSheet(context);
+              } else if (v == 'lock') {
+                _toggleLock(context, ref);
               } else if (v == 'categories') {
                 showCategoriesSheet(context);
               } else if (v == 'remind') {
@@ -99,6 +105,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           : 'Servidor de IA (ligado)',
                       style: body(14))),
               PopupMenuItem(value: 'budget', child: Text('Orçamento por categoria', style: body(14))),
+              PopupMenuItem(value: 'accounts', child: Text('Contas e transferências', style: body(14))),
+              PopupMenuItem(
+                  value: 'lock',
+                  child: Text(
+                      ref.read(ledgerProvider).value?.lockOn == true
+                          ? 'Bloqueio com Face ID (ligado)'
+                          : 'Bloqueio com Face ID (desligado)',
+                      style: body(14))),
               PopupMenuItem(value: 'categories', child: Text('Minhas categorias', style: body(14))),
               PopupMenuItem(
                   value: 'remind',
@@ -587,6 +601,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ]),
       ),
     ]);
+  }
+
+  /// Liga/desliga o bloqueio; sempre confirma com Face ID/código antes.
+  Future<void> _toggleLock(BuildContext context, WidgetRef ref) async {
+    final auth = ref.read(authenticatorProvider);
+    final repo = ref.read(repositoryProvider);
+    final on = ref.read(ledgerProvider).value?.lockOn ?? false;
+    if (!on && !await auth.isAvailable()) {
+      _toast('Este aparelho não tem Face ID, Touch ID ou código configurado.');
+      return;
+    }
+    final ok = await auth.authenticate(on ? 'Desligar o bloqueio' : 'Ligar o bloqueio');
+    if (!ok) {
+      _toast('Não foi possível confirmar que é você.');
+      return;
+    }
+    await repo.setLock(!on);
+    _toast(on ? 'Bloqueio desligado.' : 'Bloqueio ligado. O app pede Face ID ao abrir.');
   }
 
   void _toast(String m) =>

@@ -30,6 +30,7 @@ class _AddScreenState extends ConsumerState<AddScreen> {
   String _amt = '';
   String? _cat;
   _Method _method = _Method.debit;
+  String? _account; // conta principal = null
   String? _card; // cartão do crédito (obrigatório) ou do débito (opcional)
 
   /// Valor gravado em `pay`: conta, dinheiro ou o id do cartão (crédito).
@@ -65,6 +66,7 @@ class _AddScreenState extends ConsumerState<AddScreen> {
         _card = e.pay;
       }
       _date = e.date;
+      _account = e.accountId;
       _inst = e.installments;
       _desc.text = e.desc;
     }
@@ -160,15 +162,15 @@ class _AddScreenState extends ConsumerState<AddScreen> {
     if (widget.editing != null) {
       await repo.replacePurchase(widget.editing!,
           date: _date, type: _type, amountCents: cents, desc: desc,
-          cat: _cat!, pay: pay, installments: inst, viaCard: via);
+          cat: _cat!, pay: pay, installments: inst, viaCard: via, accountId: _account);
     } else if (_repeat && inst == 1) {
       await repo.addRecurring(
           date: _date, type: _type, amountCents: cents, desc: desc,
-          cat: _cat!, pay: pay, viaCard: via);
+          cat: _cat!, pay: pay, viaCard: via, accountId: _account);
     } else {
       await repo.addPurchase(
           date: _date, type: _type, amountCents: cents, desc: desc,
-          cat: _cat!, pay: pay, installments: inst, viaCard: via);
+          cat: _cat!, pay: pay, installments: inst, viaCard: via, accountId: _account);
     }
     ref.read(monthProvider.notifier).set(ymOf(_date));
     setState(() => _done = true);
@@ -448,6 +450,19 @@ class _AddScreenState extends ConsumerState<AddScreen> {
                   key: const Key('pickCard'), style: body(12, color: AppColors.muted)),
             ],
             if (_method == _Method.credit && _card != null) ..._installmentsSection(cards),
+          ],
+          if ((led?.accounts.isNotEmpty ?? false) && (!out || _method == _Method.debit)) ...[
+            const SizedBox(height: 12),
+            Text(out ? 'Sai de qual conta' : 'Entra em qual conta',
+                style: body(12, color: AppColors.muted)),
+            const SizedBox(height: 4),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              _chip('Conta principal', _account == null, () => setState(() => _account = null),
+                  key: const Key('acct_main')),
+              for (final ac in led!.accounts)
+                _chip(ac.name, _account == ac.id, () => setState(() => _account = ac.id),
+                    key: Key('acct_${ac.id}')),
+            ]),
           ],
           if (widget.editing == null && !(out && _method == _Method.credit && _inst > 1)) ...[
             const SizedBox(height: 8),
